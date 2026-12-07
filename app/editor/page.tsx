@@ -55,7 +55,8 @@ import { SquareTerminal, FileText, Tag as TagIcon, Braces, Layers } from "lucide
 import { Trash2, Edit, Plus, Save, X, ChevronDown, ChevronUp, Settings } from "lucide-react"
 import { ConfirmDialog, useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { useToast } from "@/hooks/use-toast"
-import ReactMarkdown from "react-markdown"
+import { CommandPreview } from "@/components/vault/command-block"
+import { NoteMarkdown } from "@/components/vault/note-markdown"
 
 function EditorPageImpl() {
   const router = useRouter()
@@ -90,6 +91,7 @@ function EditorPageImpl() {
   const [selectedNoteTagIds, setSelectedNoteTagIds] = useState<string[]>([])
   const [commandSteps, setCommandSteps] = useState<{ step_number: number; command: string; comment: string }[]>([])
   const [expandedEditor, setExpandedEditor] = useState(false)
+  const [editorSearch, setEditorSearch] = useState("")
 
   const noteContentTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const [isUploadingNoteImage, setIsUploadingNoteImage] = useState(false)
@@ -1008,24 +1010,39 @@ function EditorPageImpl() {
           </SidebarGroup>
         }
       >
-      <main className="mx-auto w-full max-w-4xl px-4 pb-16 pt-6 sm:px-8 sm:pt-8">
+      <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-6 sm:px-8 sm:pt-8">
         {/* Commands Tab */}
         {activeTab === "commands" && (
-          <div className="space-y-6">
-            {!isAdding ? (
-              <Button onClick={() => setIsAdding(true)} >
-                <Plus className="w-4 h-4 mr-2" />
-                Add Command
-              </Button>
+          <div className="space-y-8">
+            {!isAdding && !editingCommand ? (
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <Button onClick={() => setIsAdding(true)}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add command
+                </Button>
+                <Input
+                  value={editorSearch}
+                  onChange={(e) => setEditorSearch(e.target.value)}
+                  placeholder="Filter commands…"
+                  className="h-9 max-w-sm bg-card"
+                  aria-label="Filter commands"
+                />
+              </div>
             ) : (
-              <div className="panel p-5">
-                <div className="flex justify-end mb-2">
-                  <Button variant="ghost" size="sm" onClick={resetForm} className="h-6 w-6 p-0">
-                    <X className="w-4 h-4" />
+              <div className="panel overflow-hidden">
+                <div className="flex items-center justify-between border-b border-border bg-card/80 px-5 py-3">
+                  <h2 className="text-sm font-semibold text-foreground">
+                    {editingCommand ? "Edit command" : "New command"}
+                  </h2>
+                  <Button variant="ghost" size="sm" onClick={resetForm} className="h-8 gap-1.5 px-2 text-muted-foreground">
+                    <X className="h-4 w-4" />
+                    Close
                   </Button>
                 </div>
 
-                <form onSubmit={handleCommandSubmit} className="space-y-4">
+                <form onSubmit={handleCommandSubmit} className="divide-y divide-border">
+                  <div className="grid gap-8 p-5 md:grid-cols-2 md:items-start">
+                  <div className="space-y-5 min-w-0">
                   <div className="space-y-2">
                     <Label htmlFor="name" className="text-muted-foreground">
                       Name
@@ -1087,7 +1104,7 @@ function EditorPageImpl() {
                           value={formData.command}
                           onChange={handleCommandInput}
                           onKeyDown={handleAutocompleteKeyDown}
-                          className="font-mono"
+                          className="field-mono min-h-[8rem]"
                           placeholder="nmap -sV -O {{target}}"
                           rows={3}
                           required
@@ -1185,7 +1202,7 @@ function EditorPageImpl() {
                                     value={step.command}
                                     onChange={(e) => handleStepCommandInput(index, e)}
                                     onKeyDown={(e) => handleAutocompleteKeyDown(e, index)}
-                                    className="font-mono text-sm"
+                                    className="field-mono min-h-[4.5rem] text-sm"
                                     placeholder="Enter command for this step..."
                                     rows={2}
                                   />
@@ -1274,17 +1291,38 @@ function EditorPageImpl() {
                       id="description"
                       value={formData.description}
                       onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                      
-                      rows={2}
+                      className="min-h-[5.5rem] resize-y text-[15px] leading-relaxed"
+                      rows={3}
                       required
                     />
                   </div>
+                  </div>
 
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex gap-2">
-                      <Button type="submit" >
-                        <Save className="w-4 h-4 mr-2" />
-                        {editingCommand ? "Update" : "Create"}
+                  <aside className="hidden min-w-0 space-y-4 md:block">
+                    <div>
+                      <p className="eyebrow mb-2">Vault preview</p>
+                      <CommandPreview
+                        command={
+                          formData.is_multi_step
+                            ? commandSteps.map((s) => s.command).filter(Boolean).join("\n") || "# Add steps…"
+                            : formData.command || "# Type a command…"
+                        }
+                      />
+                    </div>
+                    {formData.description.trim() && (
+                      <div className="editor-prose">
+                        <p className="eyebrow mb-2">Description</p>
+                        <p className="whitespace-pre-wrap text-sm text-foreground/85">{formData.description}</p>
+                      </div>
+                    )}
+                  </aside>
+                  </div>
+
+                  <div className="editor-form-footer">
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="submit">
+                        <Save className="mr-2 h-4 w-4" />
+                        {editingCommand ? "Update command" : "Create command"}
                       </Button>
                       <Button type="button" variant="outline" onClick={resetForm} className="bg-transparent">
                         Cancel
@@ -1295,9 +1333,8 @@ function EditorPageImpl() {
                         type="button"
                         variant="destructive"
                         onClick={() => handleDeleteCommand(editingCommand.id)}
-                        
                       >
-                        <Trash2 className="w-4 h-4 mr-2" />
+                        <Trash2 className="mr-2 h-4 w-4" />
                         Delete
                       </Button>
                     )}
@@ -1307,16 +1344,27 @@ function EditorPageImpl() {
             )}
 
             {/* Commands List */}
-            <div className="space-y-4">
-              {commands.map((cmd) => (
-                <div
-                  key={cmd.id}
-                  className="row-card p-4"
-                >
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1">
-                      <div className="flex flex-wrap items-center gap-2 mb-1">
+            {!isAdding && !editingCommand && (
+            <div className="space-y-3">
+              {commands
+                .filter((cmd) => {
+                  const q = editorSearch.trim().toLowerCase()
+                  if (!q) return true
+                  return (
+                    cmd.name.toLowerCase().includes(q) ||
+                    cmd.description.toLowerCase().includes(q) ||
+                    cmd.command.toLowerCase().includes(q)
+                  )
+                })
+                .map((cmd) => (
+                <div key={cmd.id} className="row-card overflow-hidden">
+                  <div className="flex items-start gap-4 p-4 sm:p-5">
+                    <div className="min-w-0 flex-1">
+                      <div className="mb-1 flex flex-wrap items-center gap-2">
                         <h3 className="text-[15px] font-semibold tracking-tight text-foreground">{cmd.name}</h3>
+                        {cmd.is_multi_step && (
+                          <span className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">multi-step</span>
+                        )}
                         {cmd.tags && cmd.tags.length > 0 && (
                           <div className="flex flex-wrap gap-1">
                             {cmd.tags.map((tag) => (
@@ -1325,23 +1373,24 @@ function EditorPageImpl() {
                           </div>
                         )}
                       </div>
-                      <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap">{cmd.description}</p>
-                      <div className="mt-3 rounded-md border border-border/70 bg-well px-3 py-2">
-                        <code className="text-sm font-mono text-foreground break-all">{cmd.command}</code>
+                      <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">{cmd.description}</p>
+                      <div className="mt-3">
+                        <CommandPreview command={cmd.command} maxLines={2} />
                       </div>
                     </div>
-                    <div className="flex gap-2 ml-4">
-                      <Button size="sm" variant="outline" onClick={() => handleEditCommand(cmd)}>
-                        <Edit className="w-4 h-4" />
+                    <div className="flex shrink-0 gap-1">
+                      <Button size="icon" variant="ghost" className="h-9 w-9" onClick={() => handleEditCommand(cmd)} aria-label={`Edit ${cmd.name}`}>
+                        <Edit className="h-4 w-4" />
                       </Button>
-                      <Button size="sm" variant="outline" onClick={() => handleDeleteCommand(cmd.id)}>
-                        <Trash2 className="w-4 h-4" />
+                      <Button size="icon" variant="ghost" className="h-9 w-9 text-destructive hover:text-destructive" onClick={() => handleDeleteCommand(cmd.id)} aria-label={`Delete ${cmd.name}`}>
+                        <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
                   </div>
                 </div>
-              ))}
+                ))}
             </div>
+            )}
           </div>
         )}
 
@@ -1656,14 +1705,18 @@ function EditorPageImpl() {
                 Add Note
               </Button>
             ) : (
-              <div className="bg-card/95 border border-border/80 rounded-lg p-5 shadow-md shadow-black/50">
-                <div className="flex justify-end mb-2">
-                  <Button variant="ghost" size="sm" onClick={resetNoteForm} className="h-6 w-6 p-0">
-                    <X className="w-4 h-4" />
+              <div className="panel overflow-hidden">
+                <div className="flex items-center justify-between border-b border-border bg-card/80 px-5 py-3">
+                  <h2 className="text-sm font-semibold text-foreground">{editingNote ? "Edit note" : "New note"}</h2>
+                  <Button variant="ghost" size="sm" onClick={resetNoteForm} className="h-8 gap-1.5 px-2 text-muted-foreground">
+                    <X className="h-4 w-4" />
+                    Close
                   </Button>
                 </div>
 
-                <form onSubmit={handleNoteSubmit} className="space-y-4">
+                <form onSubmit={handleNoteSubmit} className="divide-y divide-border">
+                  <div className="grid gap-6 p-5 md:grid-cols-2 md:items-start">
+                  <div className="min-w-0 space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="noteTitle" className="text-muted-foreground">
                       Title
@@ -1681,7 +1734,7 @@ function EditorPageImpl() {
                     <Label className="text-muted-foreground">
                       Tags
                     </Label>
-                    <div className="border border-border rounded-lg p-3 bg-background">
+                    <div className="rounded-lg border border-border bg-well p-3">
                       {tags.length === 0 ? (
                         <p className="text-xs text-muted-foreground">No tags available. Create tags first.</p>
                       ) : (
@@ -1715,7 +1768,13 @@ function EditorPageImpl() {
                     <Label htmlFor="noteContent" className="text-muted-foreground">
                       Content (Markdown)
                     </Label>
-                    <div className="rounded-lg border border-border overflow-hidden bg-well">
+                    <div className="markdown-editor">
+                      <div className="markdown-editor-bar">
+                        <span className="eyebrow">Markdown</span>
+                        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                          {isUploadingNoteImage ? "Uploading…" : `${noteForm.content.length} chars`}
+                        </span>
+                      </div>
                       <Textarea
                         id="noteContent"
                         ref={noteContentTextareaRef}
@@ -1788,7 +1847,7 @@ function EditorPageImpl() {
                             setIsUploadingNoteImage(false)
                           }
                         }}
-                        className="font-mono text-sm leading-relaxed border-0 bg-transparent resize-none focus:ring-0 focus:border-0"
+                        className="field-prose min-h-[22rem] border-0 bg-transparent shadow-none focus-visible:ring-0"
                         placeholder="# Note title
 
 ## Overview
@@ -1808,35 +1867,41 @@ nmap -sV {{target}}
                         required
                       />
                     </div>
-                    <div className="flex items-center justify-between text-xs text-muted-foreground mt-1">
-                      <p>Supports markdown: # headers, **bold**, *italic*, `code`, ```blocks```, - lists</p>
-                      <p>{noteForm.content.length} characters</p>
-                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Paste images from clipboard · # headers · **bold** · `code` · fenced blocks
+                    </p>
+                  </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex gap-2">
-                      <Button type="submit" >
-                        <Save className="w-4 h-4 mr-2" />
-                        {editingNote ? "Update" : "Create"}
+                  <aside className="hidden min-w-0 md:block">
+                    <p className="eyebrow mb-3">Preview</p>
+                    <div className="editor-prose max-h-[70vh] overflow-y-auto">
+                      {noteForm.content.trim() ? (
+                        <NoteMarkdown
+                          content={noteForm.content}
+                          onCopy={() => {}}
+                          onOpenImage={() => {}}
+                        />
+                      ) : (
+                        <p className="text-sm text-muted-foreground">Markdown preview appears as you type.</p>
+                      )}
+                    </div>
+                  </aside>
+                  </div>
+
+                  <div className="editor-form-footer">
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="submit">
+                        <Save className="mr-2 h-4 w-4" />
+                        {editingNote ? "Update note" : "Create note"}
                       </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={resetNoteForm}
-                        className="bg-transparent"
-                      >
+                      <Button type="button" variant="outline" onClick={resetNoteForm} className="bg-transparent">
                         Cancel
                       </Button>
                     </div>
                     {editingNote && (
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        onClick={() => handleDeleteNote(editingNote.id)}
-                        
-                      >
-                        <Trash2 className="w-4 h-4 mr-2" />
+                      <Button type="button" variant="destructive" onClick={() => handleDeleteNote(editingNote.id)}>
+                        <Trash2 className="mr-2 h-4 w-4" />
                         Delete
                       </Button>
                     )}
@@ -1846,37 +1911,41 @@ nmap -sV {{target}}
             )}
 
             {/* Notes List */}
-            {notes.length === 0 ? (
+            {!isAdding && notes.length === 0 ? (
               <div className="rounded-lg border border-dashed border-border py-10 text-center">
                 <p className="text-muted-foreground">No notes defined</p>
               </div>
-            ) : (
-              <div className="space-y-4">
+            ) : !isAdding ? (
+              <div className="space-y-3">
                 {notes.map((note) => (
-                  <div
-                    key={note.id}
-                    className="row-card p-4"
-                  >
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <h3 className="text-[15px] font-semibold tracking-tight text-foreground mb-1">{note.title}</h3>
-                        <p className="text-sm text-muted-foreground mt-2 whitespace-pre-line">
-                          {note.content.slice(0, 160)}{note.content.length > 160 ? "\n..." : ""}
+                  <div key={note.id} className="row-card overflow-hidden p-4 sm:p-5">
+                    <div className="flex items-start gap-4">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">{note.title}</h3>
+                        {note.tags && note.tags.length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {note.tags.map((tag) => (
+                              <TagChip key={tag.id} name={tag.name} />
+                            ))}
+                          </div>
+                        )}
+                        <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-muted-foreground">
+                          {note.content.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/[#*`>_-]/g, "").replace(/\s+/g, " ").trim() || "—"}
                         </p>
                       </div>
-                      <div className="flex gap-2">
-                        <Button size="sm" variant="outline" onClick={() => handleEditNote(note)}>
-                          <Edit className="w-4 h-4" />
+                      <div className="flex shrink-0 gap-1">
+                        <Button size="icon" variant="ghost" className="h-9 w-9" onClick={() => handleEditNote(note)} aria-label={`Edit ${note.title}`}>
+                          <Edit className="h-4 w-4" />
                         </Button>
-                        <Button size="sm" variant="outline" onClick={() => handleDeleteNote(note.id)}>
-                          <Trash2 className="w-4 h-4" />
+                        <Button size="icon" variant="ghost" className="h-9 w-9 text-destructive hover:text-destructive" onClick={() => handleDeleteNote(note.id)} aria-label={`Delete ${note.title}`}>
+                          <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
                     </div>
                   </div>
                 ))}
               </div>
-            )}
+            ) : null}
           </div>
         )}
       </main>

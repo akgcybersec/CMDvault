@@ -72,13 +72,9 @@ export function highlightShell(line: string, renderPlaceholder: RenderPlaceholde
       // words may still embed placeholders, e.g. ssh://{{target}}:22
       const body = word.includes("{{") ? renderStringBody(word, key, renderPlaceholder) : word
       out.push(
-        cls ? (
-          <span key={key} className={cls}>
-            {body}
-          </span>
-        ) : (
-          <Fragment key={key}>{body}</Fragment>
-        ),
+        <span key={key} className={cls || "text-slate-300/95"}>
+          {body}
+        </span>,
       )
     } else {
       out.push(<Fragment key={key}>{tok}</Fragment>)

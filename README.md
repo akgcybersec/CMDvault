@@ -16,6 +16,7 @@ The app has two main faces:
   - Client-side session flag + server-side credential check.
 
 - 🧰 **Commands Vault**
+  - **~210 seeded commands** (recon → persistence + NetExec/impacket), merged on first run via `lib/seed-vault.ts`; see `docs/COMMAND_CATALOG_PROPOSAL.md` and `scripts/install-missing-kali-tools.sh` for Kali parity.
   - Create, edit, delete commands.
   - Rich metadata: description, tags, optional multi-step commands with comments per step.
   - Real-time **search** across name, description, and command body.

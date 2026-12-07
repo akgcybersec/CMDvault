@@ -58,18 +58,23 @@ const TOOL_PHASE: Record<string, PhaseKey> = {
   ldapdomaindump: "enumeration", kerbrute: "enumeration", wpscan: "enumeration", kubectl: "enumeration",
   snmpwalk: "enumeration", mysql: "enumeration", mitmproxy: "enumeration", mitmweb: "enumeration",
   linkfinder: "enumeration", x8: "enumeration", crackmapexec: "enumeration", nxc: "enumeration",
+  netexec: "enumeration", netexec3: "enumeration", nuclei: "enumeration", arjun: "enumeration",
   "bloodhound-python": "enumeration", bloodhound: "enumeration",
   // exploitation
   sqlmap: "exploitation", hydra: "exploitation", medusa: "exploitation", msfvenom: "exploitation",
   msfconsole: "exploitation", searchsploit: "exploitation", dalfox: "exploitation", kxss: "exploitation",
+  commix: "exploitation", coercer: "exploitation", petitpotam: "exploitation", bettercap: "exploitation",
   "ike-scan": "exploitation", john: "exploitation", hashcat: "exploitation", responder: "exploitation",
+  ntlmrelayx: "exploitation",
   // privilege escalation
   certipy: "privesc", "certipy-ad": "privesc", bloodyad: "privesc", winpeas: "privesc", linpeas: "privesc",
   pspy: "privesc", "impacket-secretsdump": "privesc", "impacket-dacledit": "privesc", "impacket-owneredit": "privesc",
   "set-domainobjectowner": "privesc", "add-domainobjectacl": "privesc", "set-domainuserpassword": "privesc",
   "add-domaingroupmember": "privesc", "set-adcomputer": "privesc", "set-domainuserpassword ": "privesc",
   // lateral movement
-  chisel: "lateral", "evil-winrm": "lateral", ligolo: "lateral", sshuttle: "lateral", socat: "lateral",
+  chisel: "lateral", "evil-winrm": "lateral", ligolo: "lateral", "ligolo-ng": "lateral", sshuttle: "lateral",
+  socat: "lateral", xfreerdp: "lateral", proxychains4: "lateral",
+  certutil: "utility", bitsadmin: "utility",
   "impacket-gettgt": "lateral", "impacket-getst": "lateral", "impacket-psexec": "lateral",
   "impacket-wmiexec": "lateral", "impacket-smbexec": "lateral",
 }

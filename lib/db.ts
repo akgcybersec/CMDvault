@@ -2,6 +2,7 @@ import Database from "better-sqlite3"
 import path from "path"
 import fs from "fs"
 import bcrypt from "bcryptjs"
+import { runVaultSeed } from "./seed-vault"
 
 const dataDir = path.join(process.cwd(), "data")
 if (!fs.existsSync(dataDir)) {
@@ -107,40 +108,7 @@ if (!isBuilding) {
     db.prepare("INSERT OR IGNORE INTO users (username, password) VALUES (?, ?)").run("admin", hashedAdminPassword)
   }
 
-  const tagCount = (db.prepare("SELECT COUNT(*) as count FROM tags").get() as { count: number }).count
-  if (tagCount === 0) {
-    const now = new Date().toISOString()
-    const insertTag = db.prepare("INSERT INTO tags (name, created_at) VALUES (?, ?)")
-    const reconTag = insertTag.run("Reconnaissance", now).lastInsertRowid as number
-    const enumTag = insertTag.run("Enumeration", now).lastInsertRowid as number
-    const exploitTag = insertTag.run("Exploitation", now).lastInsertRowid as number
-
-    const insertCmd = db.prepare("INSERT INTO commands (name, command, description, is_multi_step, created_at) VALUES (?, ?, ?, ?, ?)")
-    const insertCmdTag = db.prepare("INSERT INTO command_tags (command_id, tag_id, created_at) VALUES (?, ?, ?)")
-    
-    const cmd1 = insertCmd.run("Nmap Port Scan", "nmap -sS -p- {{target}}", "Perform a full TCP port scan using Nmap", 0, now).lastInsertRowid as number
-    const cmd2 = insertCmd.run("Subdomain Enumeration", "subfinder -d {{target}}", "Find subdomains using Subfinder", 0, now).lastInsertRowid as number
-    const cmd3 = insertCmd.run("Service Version Detection", "nmap -sV -p {{port}} {{target}}", "Detect service versions on open ports", 0, now).lastInsertRowid as number
-    const cmd4 = insertCmd.run("SSH Brute Force", "hydra -l admin -P /path/to/wordlist.txt ssh://{{target}} -p {{port}}", "Brute force SSH using Hydra", 0, now).lastInsertRowid as number
-    const cmd5 = insertCmd.run("SQL Injection Test", "sqlmap -u \"{{url}}\" --batch --dbs", "Run SQLMap against a URL", 0, now).lastInsertRowid as number
-
-    // Assign tags to commands
-    insertCmdTag.run(cmd1, reconTag, now)
-    insertCmdTag.run(cmd2, reconTag, now)
-    insertCmdTag.run(cmd3, enumTag, now)
-    insertCmdTag.run(cmd4, enumTag, now)
-    insertCmdTag.run(cmd5, exploitTag, now)
-  }
-
-  const placeholderCount = (db.prepare("SELECT COUNT(*) as count FROM placeholders").get() as { count: number }).count
-  if (placeholderCount === 0) {
-    const now = new Date().toISOString()
-    db.prepare("INSERT OR IGNORE INTO placeholders (name, created_at) VALUES (?, ?)").run("target", now)
-    db.prepare("INSERT OR IGNORE INTO placeholders (name, created_at) VALUES (?, ?)").run("ip", now)
-    db.prepare("INSERT OR IGNORE INTO placeholders (name, created_at) VALUES (?, ?)").run("port", now)
-    db.prepare("INSERT OR IGNORE INTO placeholders (name, created_at) VALUES (?, ?)").run("url", now)
-    db.prepare("INSERT OR IGNORE INTO placeholders (name, created_at) VALUES (?, ?)").run("wordlist", now)
-  }
+  runVaultSeed(db)
 
   const noteCount = (db.prepare("SELECT COUNT(*) as count FROM notes").get() as { count: number }).count
   if (noteCount === 0) {

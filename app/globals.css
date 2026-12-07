@@ -133,6 +133,48 @@
   .row-card:hover {
     border-color: #334155;
   }
+  .code-panel {
+    @apply overflow-hidden rounded-xl border border-border bg-well;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  }
+  .code-panel-compact {
+    @apply rounded-lg;
+  }
+  .code-panel-bar {
+    @apply flex h-10 items-center justify-between gap-3 border-b border-border/80 bg-card/70 px-4;
+  }
+  .code-panel-body {
+    @apply px-4 py-4 font-mono text-[14px] leading-[1.65] text-slate-200 sm:px-5 sm:text-[15px] sm:leading-7;
+  }
+  .shell-code {
+    @apply text-slate-200;
+  }
+  .field-mono {
+    @apply min-h-[6.5rem] w-full rounded-lg border border-input bg-well px-3 py-3 font-mono text-[13.5px] leading-relaxed text-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.03)] placeholder:text-muted-foreground/60 focus-visible:border-primary/55 focus-visible:ring-2 focus-visible:ring-primary/20 focus-visible:outline-none;
+  }
+  .field-prose {
+    @apply min-h-[16rem] w-full resize-y px-4 py-3.5 font-sans text-[15px] leading-7 text-foreground placeholder:text-muted-foreground/55 focus-visible:outline-none;
+  }
+  .markdown-editor {
+    @apply overflow-hidden rounded-xl border border-border bg-card/40;
+  }
+  .markdown-editor-bar {
+    @apply flex items-center justify-between border-b border-border/80 bg-well/80 px-4 py-2;
+  }
+  .editor-prose {
+    @apply rounded-xl border border-border bg-card/40 p-5 text-[15px] leading-relaxed text-foreground/90 shadow-[inset_0_1px_0_rgb(255_255_255/0.03)];
+  }
+  .vault-list-pane {
+    @apply bg-sidebar/40;
+  }
+  .vault-detail-pane {
+    background:
+      radial-gradient(1200px 480px at 50% -10%, rgb(34 197 94 / 0.06), transparent 55%),
+      var(--background);
+  }
+  .editor-form-footer {
+    @apply flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card/60 px-5 py-4;
+  }
   .eyebrow {
     @apply text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground;
   }

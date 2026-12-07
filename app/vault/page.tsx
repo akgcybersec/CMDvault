@@ -46,6 +46,7 @@ import { AppShell } from "@/components/app-shell"
 import { TagChip } from "@/components/tag-chip"
 import { NoteMarkdown } from "@/components/vault/note-markdown"
 import { highlightShell, toolName } from "@/components/vault/shell-code"
+import { CommandBlock } from "@/components/vault/command-block"
 import {
   SidebarGroup,
   SidebarGroupAction,
@@ -543,6 +544,7 @@ export default function VaultPage() {
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2">
               <span className="truncate text-sm font-medium text-foreground">{title}</span>
+              {isCmd && <PhasePill phase={phaseOf(item.data as Command)} compact />}
               {isCmd && item.data.is_multi_step && (
                 <span className="shrink-0 rounded bg-background/60 px-1 font-mono text-[10px] text-muted-foreground">
                   {item.data.command.split("\n").filter((l) => l.trim()).length} steps
@@ -581,7 +583,7 @@ export default function VaultPage() {
   }
 
   const list = (
-    <div ref={listRef} className="h-full overflow-y-auto px-2 py-3">
+    <div ref={listRef} className="vault-list-pane h-full overflow-y-auto px-2 py-3">
       {loading ? (
         <ul className="space-y-1 px-1" aria-busy="true" aria-label="Loading">
           {Array.from({ length: 7 }).map((_, i) => (
@@ -697,7 +699,7 @@ export default function VaultPage() {
               </Link>
             }
           />
-          <div className="mt-6">
+          <div className="editor-prose mt-6">
             <NoteMarkdown content={note.content} onCopy={(text) => void copyAndConfirm(text)} onOpenImage={(img) => setLightboxImage(img)} />
           </div>
         </article>
@@ -709,11 +711,10 @@ export default function VaultPage() {
     const unset = names.filter((n) => !values[n])
     const lines = cmd.is_multi_step ? cmd.command.split("\n").filter((l) => l.trim()) : [cmd.command]
     const steps = commandSteps[cmd.id] || []
-    const tool = toolName(cmd.command)
     const hasOverrides = names.some((n) => n in overrides)
 
     const variables = names.length > 0 && (
-      <div className={cmd.is_multi_step ? "rounded-xl border border-border bg-card/60" : "border-t border-border bg-card/40"}>
+      <div className={cmd.is_multi_step ? "rounded-xl border border-border bg-card/60" : "bg-card/50"}>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pt-3">
           <span className="eyebrow">Variables</span>
           <span className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -775,7 +776,7 @@ export default function VaultPage() {
     )
 
     return (
-      <article className="mx-auto max-w-3xl px-5 py-6 sm:px-8 sm:py-8">
+      <article className="mx-auto max-w-4xl px-5 py-6 sm:px-8 sm:py-10">
         <DetailHeader
           kind={cmd.is_multi_step ? `Command · ${lines.length} steps` : "Command"}
           number={`K${pad2(commands.indexOf(cmd) + 1)}`}
@@ -792,7 +793,9 @@ export default function VaultPage() {
           }
         />
 
-        {cmd.description && <p className="mt-4 max-w-[68ch] whitespace-pre-wrap text-[15px] leading-relaxed text-slate-300">{cmd.description}</p>}
+        {cmd.description && (
+          <p className="mt-4 max-w-[70ch] whitespace-pre-wrap text-base leading-relaxed text-foreground/85">{cmd.description}</p>
+        )}
 
         {cmd.is_multi_step ? (
           <>
@@ -816,9 +819,13 @@ export default function VaultPage() {
                       <p className={`mb-2 mt-1 text-sm ${comment ? "font-medium text-foreground" : "text-muted-foreground"}`}>
                         {comment || `Step ${n}`}
                       </p>
-                      <div className="group/step flex items-start gap-3 rounded-lg border border-border bg-well py-2.5 pl-3.5 pr-2 font-mono text-[13.5px] leading-6 text-slate-200">
-                        <span aria-hidden="true" className="select-none text-primary/60">$</span>
-                        <code className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{renderTemplate(line)}</code>
+                      <div className="code-panel code-panel-compact group/step flex items-start gap-3 py-2.5 pl-3 pr-2">
+                        <span aria-hidden="true" className="mt-0.5 select-none font-mono text-xs text-primary/55">
+                          $
+                        </span>
+                        <code className="shell-code min-w-0 flex-1 whitespace-pre-wrap text-[13.5px] leading-6 [overflow-wrap:anywhere]">
+                          {renderTemplate(line)}
+                        </code>
                         <CopyButton text={replacePlaceholders(line)} id={`${cmd.id}-${n}`} label={`Copy step ${n}`} compact />
                       </div>
                     </div>
@@ -828,19 +835,18 @@ export default function VaultPage() {
             </ol>
           </>
         ) : (
-          <div className="mt-6 overflow-hidden rounded-xl border border-border bg-well shadow-[0_1px_0_rgb(255_255_255/0.03)_inset]">
-            <div className="flex h-11 items-center justify-between gap-3 border-b border-border bg-card/50 pl-4 pr-2">
-              <span className="flex min-w-0 items-center gap-2 font-mono text-xs text-muted-foreground">
-                <SquareTerminal className="h-3.5 w-3.5 shrink-0 text-primary/80" aria-hidden="true" />
-                <span className="truncate">{tool ?? "shell"}</span>
-              </span>
-              <CopyAllButton text={replacePlaceholders(cmd.command)} id={cmd.id} label="Copy" />
-            </div>
-            <div className="flex items-start gap-3 px-4 py-5 font-mono text-[15px] leading-7 text-slate-200 sm:px-5">
-              <span aria-hidden="true" className="select-none text-primary/60">$</span>
-              <code className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{renderTemplate(cmd.command)}</code>
-            </div>
-            {variables}
+          <div className="mt-6">
+            <CommandBlock
+              command={cmd.command}
+              renderPlaceholder={renderPlaceholder}
+              headerRight={<CopyAllButton text={replacePlaceholders(cmd.command)} id={cmd.id} label="Copy" />}
+            />
+            {cmd.command.includes("\n") && (
+              <p className="mt-2 font-mono text-[11px] text-muted-foreground">
+                {cmd.command.split("\n").filter((l) => l.trim()).length} lines · copy uses full template
+              </p>
+            )}
+            {variables && <div className="mt-4 overflow-hidden rounded-xl border border-border">{variables}</div>}
           </div>
         )}
       </article>
@@ -850,12 +856,12 @@ export default function VaultPage() {
   return (
     <AppShell title="Vault" toolbar={toolbar} sidebar={sidebar}>
       <div className="flex h-[calc(100dvh-3.5rem)] min-h-0">
-        <div className="w-full shrink-0 border-border lg:w-[22rem] lg:border-r xl:w-[24rem]">{list}</div>
+        <div className="w-full shrink-0 border-border lg:w-[22rem] lg:border-r xl:w-[24rem] xl:max-w-[28rem]">{list}</div>
 
         {/* Detail: beside the list on wide screens, over it on narrow ones */}
         <section
           aria-label="Details"
-          className={`min-w-0 flex-1 overflow-y-auto bg-background max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:transition-transform max-lg:duration-200 motion-reduce:transition-none ${
+          className={`vault-detail-pane min-w-0 flex-1 overflow-y-auto max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:bg-background max-lg:transition-transform max-lg:duration-200 motion-reduce:transition-none ${
             detailOpen ? "max-lg:translate-x-0" : "max-lg:pointer-events-none max-lg:translate-x-full"
           }`}
         >
@@ -873,8 +879,14 @@ export default function VaultPage() {
           ) : (
             !loading &&
             visibleItems.length > 0 && (
-              <div className="hidden h-full items-center justify-center lg:flex">
-                <p className="text-sm text-muted-foreground">Select a command or note.</p>
+              <div className="hidden h-full flex-col items-center justify-center gap-3 px-8 lg:flex">
+                <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-card text-muted-foreground">
+                  <SquareTerminal className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <p className="text-sm font-medium text-foreground">Select an entry</p>
+                <p className="max-w-[28ch] text-center text-[13px] text-muted-foreground">
+                  Pick a command or note from the list. Press <Kbd>↵</Kbd> to copy the resolved command.
+                </p>
               </div>
             )
           )}
@@ -929,11 +941,13 @@ export default function VaultPage() {
   )
 }
 
-function PhasePill({ phase }: { phase: PhaseKey }) {
+function PhasePill({ phase, compact }: { phase: PhaseKey; compact?: boolean }) {
   const meta = phaseMeta(phase)
   return (
     <span
-      className="inline-flex items-center rounded-full border px-1.5 py-px text-[10px] font-semibold uppercase tracking-[0.07em]"
+      className={`inline-flex shrink-0 items-center rounded-full border font-semibold uppercase tracking-[0.07em] ${
+        compact ? "px-1 py-px text-[9px] leading-tight" : "px-1.5 py-px text-[10px]"
+      }`}
       style={{ color: meta.color, borderColor: `${meta.color}55`, background: `${meta.color}14` }}
       title={meta.blurb}
     >
