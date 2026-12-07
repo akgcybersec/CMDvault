@@ -32,6 +32,14 @@ import {
   Inbox,
   Circle,
   CircleDot,
+  Radar,
+  ScanSearch,
+  Bug,
+  TrendingUp,
+  Network,
+  Anchor,
+  Wrench,
+  type LucideIcon,
 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 import { AppShell } from "@/components/app-shell"
@@ -49,6 +57,17 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { tagColor } from "@/lib/tag-color"
+import { classifyPhase, PHASES, phaseMeta, phaseRank, type PhaseKey } from "@/lib/phases"
+
+const PHASE_ICON: Record<PhaseKey, LucideIcon> = {
+  recon: Radar,
+  enumeration: ScanSearch,
+  exploitation: Bug,
+  privesc: TrendingUp,
+  lateral: Network,
+  persistence: Anchor,
+  utility: Wrench,
+}
 
 type ViewFilter = "all" | "commands" | "notes"
 type Item = { kind: "command"; data: Command } | { kind: "note"; data: Note }
@@ -69,6 +88,7 @@ export default function VaultPage() {
   const [selectedPlaceholderSet, setSelectedPlaceholderSet] = useState<string>("none")
   const [searchQuery, setSearchQuery] = useState("")
   const [selectedTags, setSelectedTags] = useState<string[]>([])
+  const [selectedPhases, setSelectedPhases] = useState<PhaseKey[]>([])
   const [viewFilter, setViewFilter] = useState<ViewFilter>("all")
   const [placeholders, setPlaceholders] = useState<Record<string, string>>({})
   // Values typed into the command card. Session-only: they never touch saved placeholder sets.
@@ -145,28 +165,48 @@ export default function VaultPage() {
     setPlaceholders(next)
   }
 
+  // Phase per command, computed once. Pure, so memoize on the command list.
+  const phaseMap = useMemo(() => {
+    const m = new Map<string, PhaseKey>()
+    for (const c of commands) m.set(c.id, classifyPhase(c))
+    return m
+  }, [commands])
+  const phaseOf = (cmd: Command): PhaseKey => phaseMap.get(cmd.id) ?? classifyPhase(cmd)
+
   // ----- filtering -----
   const q = searchQuery.trim().toLowerCase()
   const matchesTags = (itemTags?: Tag[]) =>
     selectedTags.length === 0 || (!!itemTags && selectedTags.every((id) => itemTags.some((t) => t.id === id)))
 
-  const filteredCommands = commands.filter(
+  // Commands matching search + tags, before the phase filter (used for phase counts).
+  const baseCommands = commands.filter(
     (cmd) =>
       (!q || cmd.name.toLowerCase().includes(q) || cmd.description.toLowerCase().includes(q) || cmd.command.toLowerCase().includes(q)) &&
       matchesTags(cmd.tags),
   )
+  const filteredCommands =
+    selectedPhases.length === 0 ? baseCommands : baseCommands.filter((cmd) => selectedPhases.includes(phaseOf(cmd)))
   const filteredNotes = notes.filter(
     (note) => (!q || note.title.toLowerCase().includes(q) || note.content.toLowerCase().includes(q)) && matchesTags(note.tags),
   )
 
+  // Commands ordered by kill-chain phase, then name — the grouped list reads top to bottom.
+  const sortedCommands = useMemo(
+    () => [...filteredCommands].sort((a, b) => phaseRank(phaseOf(a)) - phaseRank(phaseOf(b)) || a.name.localeCompare(b.name)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [commands, q, selectedTags, selectedPhases, phaseMap],
+  )
+
   const visibleItems: Item[] = useMemo(
     () => [
-      ...(viewFilter !== "notes" ? filteredCommands.map((data) => ({ kind: "command" as const, data })) : []),
+      ...(viewFilter !== "notes" ? sortedCommands.map((data) => ({ kind: "command" as const, data })) : []),
       ...(viewFilter !== "commands" ? filteredNotes.map((data) => ({ kind: "note" as const, data })) : []),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [viewFilter, commands, notes, q, selectedTags],
+    [viewFilter, sortedCommands, notes, q, selectedTags],
   )
+
+  const phaseCount = (key: PhaseKey) => baseCommands.reduce((n, c) => (phaseOf(c) === key ? n + 1 : n), 0)
 
   const selected = visibleItems.find((i) => itemKey(i) === selectedKey) ?? null
 
@@ -298,11 +338,14 @@ export default function VaultPage() {
   })
 
   const activeSet = placeholderSets.find((s) => s.id === selectedPlaceholderSet)
-  const isFiltering = q.length > 0 || selectedTags.length > 0
+  const isFiltering = q.length > 0 || selectedTags.length > 0 || selectedPhases.length > 0
   const clearFilters = () => {
     setSearchQuery("")
     setSelectedTags([])
+    setSelectedPhases([])
   }
+  const togglePhase = (key: PhaseKey) =>
+    setSelectedPhases((cur) => (cur.includes(key) ? cur.filter((p) => p !== key) : [...cur, key]))
 
   // ----- sidebar -----
   const sidebar = (
@@ -329,6 +372,40 @@ export default function VaultPage() {
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>
+
+      {PHASES.some((p) => phaseCount(p.key) > 0) && (
+        <SidebarGroup>
+          <SidebarGroupLabel>Phase</SidebarGroupLabel>
+          {selectedPhases.length > 0 && (
+            <SidebarGroupAction title="Clear phases" onClick={() => setSelectedPhases([])}>
+              <X />
+              <span className="sr-only">Clear phases</span>
+            </SidebarGroupAction>
+          )}
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {PHASES.map((p) => {
+                const count = phaseCount(p.key)
+                if (count === 0) return null
+                const active = selectedPhases.includes(p.key)
+                const Icon = PHASE_ICON[p.key]
+                return (
+                  <SidebarMenuItem key={p.key}>
+                    <SidebarMenuButton isActive={active} aria-pressed={active} onClick={() => togglePhase(p.key)} title={p.blurb}>
+                      <Icon style={{ color: p.color }} />
+                      <span className="truncate">{p.label}</span>
+                      {active && <Check className="ml-auto text-primary" />}
+                    </SidebarMenuButton>
+                    {!active && (
+                      <SidebarMenuBadge className="font-mono tabular-nums text-muted-foreground">{count}</SidebarMenuBadge>
+                    )}
+                  </SidebarMenuItem>
+                )
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      )}
 
       {placeholderSets.length > 0 && (
         <SidebarGroup>
@@ -494,6 +571,15 @@ export default function VaultPage() {
   const commandItems = visibleItems.filter((i) => i.kind === "command")
   const noteItems = visibleItems.filter((i) => i.kind === "note")
 
+  // Consecutive commands of the same phase become one labelled group (items are already phase-ordered).
+  const commandGroups: { phase: PhaseKey; items: Item[] }[] = []
+  for (const it of commandItems) {
+    const ph = phaseOf(it.data as Command)
+    const last = commandGroups[commandGroups.length - 1]
+    if (last && last.phase === ph) last.items.push(it)
+    else commandGroups.push({ phase: ph, items: [it] })
+  }
+
   const list = (
     <div ref={listRef} className="h-full overflow-y-auto px-2 py-3">
       {loading ? (
@@ -533,16 +619,30 @@ export default function VaultPage() {
           }
         />
       ) : (
-        <div className="space-y-4">
-          {commandItems.length > 0 && (
-            <section aria-label="Commands">
-              {viewFilter === "all" && <h2 className="eyebrow px-3 pb-1.5">Commands</h2>}
-              <ul className="space-y-0.5">{commandItems.map(renderRow)}</ul>
-            </section>
-          )}
+        <div className="space-y-5">
+          {commandGroups.map(({ phase, items }) => {
+            const meta = phaseMeta(phase)
+            const Icon = PHASE_ICON[phase]
+            return (
+              <section key={phase} aria-label={meta.label}>
+                <h2 className="flex items-center gap-2 px-3 pb-1.5">
+                  <Icon className="h-3.5 w-3.5 shrink-0" style={{ color: meta.color }} aria-hidden="true" />
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: meta.color }}>
+                    {meta.label}
+                  </span>
+                  <span className="font-mono text-[11px] tabular-nums text-muted-foreground">{items.length}</span>
+                </h2>
+                <ul className="space-y-0.5">{items.map(renderRow)}</ul>
+              </section>
+            )
+          })}
           {noteItems.length > 0 && (
             <section aria-label="Notes">
-              {viewFilter === "all" && <h2 className="eyebrow px-3 pb-1.5">Notes</h2>}
+              <h2 className="flex items-center gap-2 px-3 pb-1.5">
+                <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="eyebrow">Notes</span>
+                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">{noteItems.length}</span>
+              </h2>
               <ul className="space-y-0.5">{noteItems.map(renderRow)}</ul>
             </section>
           )}
@@ -679,6 +779,7 @@ export default function VaultPage() {
         <DetailHeader
           kind={cmd.is_multi_step ? `Command · ${lines.length} steps` : "Command"}
           number={`K${pad2(commands.indexOf(cmd) + 1)}`}
+          badge={<PhasePill phase={phaseOf(cmd)} />}
           title={cmd.name}
           tags={cmd.tags}
           actions={
@@ -828,15 +929,30 @@ export default function VaultPage() {
   )
 }
 
+function PhasePill({ phase }: { phase: PhaseKey }) {
+  const meta = phaseMeta(phase)
+  return (
+    <span
+      className="inline-flex items-center rounded-full border px-1.5 py-px text-[10px] font-semibold uppercase tracking-[0.07em]"
+      style={{ color: meta.color, borderColor: `${meta.color}55`, background: `${meta.color}14` }}
+      title={meta.blurb}
+    >
+      {meta.short}
+    </span>
+  )
+}
+
 function DetailHeader({
   kind,
   number,
+  badge,
   title,
   tags,
   actions,
 }: {
   kind: string
   number: string
+  badge?: React.ReactNode
   title: string
   tags?: Tag[]
   actions: React.ReactNode
@@ -844,10 +960,11 @@ function DetailHeader({
   return (
     <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
-        <p className="flex items-center gap-2 text-xs text-muted-foreground">
+        <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span className="font-mono">{number}</span>
           <span aria-hidden="true">·</span>
           <span>{kind}</span>
+          {badge && <span className="ml-0.5">{badge}</span>}
         </p>
         <h2 className="mt-1 text-2xl font-semibold tracking-tight text-foreground [text-wrap:balance]">{title}</h2>
         {tags && tags.length > 0 && (
