@@ -1,6 +1,7 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import type React from "react"
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import {
@@ -14,38 +15,66 @@ import {
   type Command,
   type Tag,
   type PlaceholderSet,
-  type PlaceholderValue,
   type Note,
   type CommandStep,
-  clearSession,
 } from "@/lib/storage"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Switch } from "@/components/ui/switch"
-import { Terminal, LogOut, Settings, Copy, Check, Search, User, Edit } from "lucide-react"
+import {
+  Check,
+  ChevronLeft,
+  Copy,
+  FileText,
+  Layers,
+  Pencil,
+  Plus,
+  Search,
+  SquareTerminal,
+  X,
+  Inbox,
+  Circle,
+  CircleDot,
+} from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
-import ReactMarkdown from "react-markdown"
+import { AppShell } from "@/components/app-shell"
+import { TagChip } from "@/components/tag-chip"
+import { NoteMarkdown } from "@/components/vault/note-markdown"
+import {
+  SidebarGroup,
+  SidebarGroupAction,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+} from "@/components/ui/sidebar"
+import { tagColor } from "@/lib/tag-color"
+
+type ViewFilter = "all" | "commands" | "notes"
+type Item = { kind: "command"; data: Command } | { kind: "note"; data: Note }
+
+const itemKey = (item: Item) => `${item.kind}:${item.data.id}`
+const pad2 = (n: number) => String(n).padStart(2, "0")
 
 export default function VaultPage() {
   const router = useRouter()
   const { toast } = useToast()
+  const searchRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const [loading, setLoading] = useState(true)
   const [commands, setCommands] = useState<Command[]>([])
   const [tags, setTags] = useState<Tag[]>([])
   const [placeholderSets, setPlaceholderSets] = useState<PlaceholderSet[]>([])
-  const [placeholderValues, setPlaceholderValues] = useState<PlaceholderValue[]>([])
   const [notes, setNotes] = useState<Note[]>([])
   const [selectedPlaceholderSet, setSelectedPlaceholderSet] = useState<string>("none")
   const [searchQuery, setSearchQuery] = useState("")
   const [selectedTags, setSelectedTags] = useState<string[]>([])
-  const [viewFilter, setViewFilter] = useState<"all" | "commands" | "notes">("all")
-  const [compactView, setCompactView] = useState(false)
-  const [expandedCommandId, setExpandedCommandId] = useState<string | null>(null)
+  const [viewFilter, setViewFilter] = useState<ViewFilter>("all")
   const [placeholders, setPlaceholders] = useState<Record<string, string>>({})
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [copiedSubId, setCopiedSubId] = useState<string | null>(null)
-  const [expandedNoteId, setExpandedNoteId] = useState<string | null>(null)
   const [commandSteps, setCommandSteps] = useState<Record<string, CommandStep[]>>({})
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  // On narrow screens the detail opens over the list; on wide screens it sits beside it.
+  const [detailOpen, setDetailOpen] = useState(false)
   const [lightboxImage, setLightboxImage] = useState<{
     src: string
     alt: string
@@ -58,47 +87,21 @@ export default function VaultPage() {
       router.push("/login")
       return
     }
-
-    // Restore view preferences from sessionStorage
     try {
-      const raw = sessionStorage.getItem("vaultViewPrefs")
-      if (raw) {
-        const parsed = JSON.parse(raw) as {
-          compactView?: boolean
-        }
-        if (typeof parsed.compactView === "boolean") {
-          setCompactView(parsed.compactView)
-        }
-      }
+      const saved = sessionStorage.getItem("vaultPlaceholderSet")
+      if (saved) setSelectedPlaceholderSet(saved)
     } catch {
-      // ignore corrupt prefs
+      // ignore
     }
-
     void loadData()
   }, [router])
 
-  // Persist view preferences for this session
   useEffect(() => {
     try {
-      const data = JSON.stringify({ compactView })
-      sessionStorage.setItem("vaultViewPrefs", data)
+      sessionStorage.setItem("vaultPlaceholderSet", selectedPlaceholderSet)
     } catch {
-      // ignore storage failures
+      // ignore
     }
-  }, [compactView])
-
-  useEffect(() => {
-    if (!lightboxImage) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setLightboxImage(null)
-      }
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [lightboxImage])
-
-  useEffect(() => {
     if (selectedPlaceholderSet && selectedPlaceholderSet !== "none") {
       void loadPlaceholderValues(selectedPlaceholderSet)
     } else {
@@ -107,783 +110,739 @@ export default function VaultPage() {
   }, [selectedPlaceholderSet])
 
   const loadData = async () => {
-    const [cmds, tgs, sets, nts] = await Promise.all([
-      getCommands(),
-      getTags(),
-      getPlaceholderSets(),
-      getNotes(),
-    ])
-    setCommands(cmds)
-    setTags(tgs)
-    setPlaceholderSets(sets)
-    setNotes(nts)
-    
-    // Load command steps for multi-step commands
-    const multiStepCommands = cmds.filter(cmd => cmd.is_multi_step)
-    const stepsData: Record<string, CommandStep[]> = {}
-    
-    for (const cmd of multiStepCommands) {
-      try {
-        const steps = await getCommandSteps(cmd.id)
-        stepsData[cmd.id] = steps
-      } catch (error) {
-        console.error(`Failed to load steps for command ${cmd.id}:`, error)
-        stepsData[cmd.id] = []
+    try {
+      const [cmds, tgs, sets, nts] = await Promise.all([getCommands(), getTags(), getPlaceholderSets(), getNotes()])
+      setCommands(cmds)
+      setTags(tgs)
+      setPlaceholderSets(sets)
+      setNotes(nts)
+      if (!sets.some((s) => s.id === sessionStorage.getItem("vaultPlaceholderSet"))) setSelectedPlaceholderSet("none")
+
+      const stepsData: Record<string, CommandStep[]> = {}
+      for (const cmd of cmds.filter((c) => c.is_multi_step)) {
+        try {
+          stepsData[cmd.id] = await getCommandSteps(cmd.id)
+        } catch (error) {
+          console.error(`Failed to load steps for command ${cmd.id}:`, error)
+          stepsData[cmd.id] = []
+        }
       }
+      setCommandSteps(stepsData)
+    } finally {
+      setLoading(false)
     }
-    
-    setCommandSteps(stepsData)
   }
 
   const loadPlaceholderValues = async (setId: string) => {
     const values = await getPlaceholderValues(setId)
-    setPlaceholderValues(values)
-    const newPlaceholders: Record<string, string> = {}
-    for (const v of values) {
-      newPlaceholders[v.placeholder_name] = v.default_value
-    }
-    setPlaceholders(newPlaceholders)
+    const next: Record<string, string> = {}
+    for (const v of values) next[v.placeholder_name] = v.default_value
+    setPlaceholders(next)
   }
 
-  const handleLogout = () => {
-    clearSession()
-    try {
-      sessionStorage.removeItem("vaultViewPrefs")
-    } catch {
-      // ignore
+  // ----- filtering -----
+  const q = searchQuery.trim().toLowerCase()
+  const matchesTags = (itemTags?: Tag[]) =>
+    selectedTags.length === 0 || (!!itemTags && selectedTags.every((id) => itemTags.some((t) => t.id === id)))
+
+  const filteredCommands = commands.filter(
+    (cmd) =>
+      (!q || cmd.name.toLowerCase().includes(q) || cmd.description.toLowerCase().includes(q) || cmd.command.toLowerCase().includes(q)) &&
+      matchesTags(cmd.tags),
+  )
+  const filteredNotes = notes.filter(
+    (note) => (!q || note.title.toLowerCase().includes(q) || note.content.toLowerCase().includes(q)) && matchesTags(note.tags),
+  )
+
+  const visibleItems: Item[] = useMemo(
+    () => [
+      ...(viewFilter !== "notes" ? filteredCommands.map((data) => ({ kind: "command" as const, data })) : []),
+      ...(viewFilter !== "commands" ? filteredNotes.map((data) => ({ kind: "note" as const, data })) : []),
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [viewFilter, commands, notes, q, selectedTags],
+  )
+
+  const selected = visibleItems.find((i) => itemKey(i) === selectedKey) ?? null
+
+  // Keep a selection on wide screens so the detail pane is never blank when there are results.
+  useEffect(() => {
+    if (loading) return
+    if (!selected && visibleItems.length > 0 && window.matchMedia("(min-width: 1024px)").matches) {
+      setSelectedKey(itemKey(visibleItems[0]))
     }
-    router.push("/login")
-  }
+  }, [loading, selected, visibleItems])
 
-  const filteredCommands = commands.filter((cmd) => {
-    const matchesSearch =
-      cmd.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      cmd.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      cmd.command.toLowerCase().includes(searchQuery.toLowerCase())
-    
-    const matchesTags = selectedTags.length === 0 || 
-      (cmd.tags && selectedTags.every(tagId => cmd.tags!.some(tag => tag.id === tagId)))
-    
-    return matchesSearch && matchesTags
-  })
+  const tagCount = (tagId: string) =>
+    commands.filter((c) => c.tags?.some((t) => t.id === tagId)).length + notes.filter((n) => n.tags?.some((t) => t.id === tagId)).length
 
-  const filteredNotes = notes.filter((note) => {
-    const matchesSearch =
-      note.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      note.content.toLowerCase().includes(searchQuery.toLowerCase())
-    const matchesTags =
-      selectedTags.length === 0 ||
-      (note.tags && selectedTags.every((tagId) => note.tags!.some((tag) => tag.id === tagId)))
-    return matchesSearch && matchesTags
-  })
-
-  const hasSearch = searchQuery.trim().length > 0
-  const showCommandsSection = viewFilter === "all" || viewFilter === "commands"
-  const showNotesSection = viewFilter === "all" || viewFilter === "notes"
-
-  // Helper function to copy to clipboard with fallback
+  // ----- copy -----
   const copyText = async (text: string): Promise<boolean> => {
     try {
-      // Try modern Clipboard API first
       if (navigator?.clipboard?.writeText) {
         await navigator.clipboard.writeText(text)
         return true
       }
-      
-      // Fallback to older execCommand method
       const textArea = document.createElement("textarea")
       textArea.value = text
       textArea.style.position = "fixed"
       textArea.style.left = "-999999px"
-      textArea.style.top = "-999999px"
       document.body.appendChild(textArea)
-      textArea.focus()
       textArea.select()
-      
-      const successful = document.execCommand('copy')
+      const ok = document.execCommand("copy")
       document.body.removeChild(textArea)
-      
-      return successful
+      return ok
     } catch (err) {
       console.error("Copy failed:", err)
       return false
     }
   }
 
-  const replacePlaceholders = (command: string) => {
-    let result = command
-    Object.entries(placeholders).forEach(([key, value]) => {
-      result = result.replace(new RegExp(`{{${key}}}`, "g"), value)
-    })
-    return result
+  const copyAndConfirm = async (text: string, id?: string) => {
+    const ok = await copyText(text)
+    if (ok) {
+      if (id) {
+        setCopiedId(id)
+        setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1500)
+      }
+      const oneLine = text.replace(/\s*\n\s*/g, " ⏎ ")
+      toast({ title: "Copied to clipboard", description: oneLine.length > 90 ? `${oneLine.slice(0, 87)}…` : oneLine })
+    } else {
+      toast({ title: "Couldn't copy", description: "The browser blocked clipboard access for this site.", variant: "destructive" })
+    }
   }
 
-  const renderCommand = (cmd: Command) => {
-    const processedCommand = replacePlaceholders(cmd.command)
-    
-    if (cmd.is_multi_step) {
-      // Multi-step commands: render each line as its own step with optional per-step comment.
-      const lines = processedCommand.split("\n").filter((line) => line.trim())
-      return lines.map((line, index) => {
-        const stepNumber = index + 1
-        const cmdSteps = commandSteps[cmd.id] || []
-        const stepData = cmdSteps.find((s) => s.step_number === stepNumber) || null
-        const comment = stepData?.comment || ""
-        const subId = `${cmd.id}-${stepNumber}`
-
-        return (
-          <div key={index} className="group relative font-mono text-sm rounded mb-2">
-            <div className="flex items-center gap-2 mb-1 text-xs text-muted-foreground">
-              <span className="text-primary font-semibold">Step {stepNumber}</span>
-            </div>
-            <div className="flex items-center rounded-md bg-muted/60 px-3 py-2 pr-9">
-              <span className="whitespace-pre-wrap break-words">{line}</span>
-            </div>
-            <button
-              type="button"
-              onClick={async (e) => {
-                e.stopPropagation()
-
-                const success = await copyText(line)
-                if (success) {
-                  setCopiedSubId(subId)
-                  setTimeout(() => setCopiedSubId(null), 2000)
-
-                  toast({
-                    title: "Command copied",
-                    description: "The command has been copied to your clipboard.",
-                  })
-                } else {
-                  toast({
-                    title: "Copy failed",
-                    description: "Unable to copy command to clipboard. Check browser permissions.",
-                    variant: "destructive",
-                  })
-                }
-              }}
-              className="hidden group-hover:flex items-center justify-center absolute top-3 right-3 h-6 w-6 rounded border border-border bg-card/80 hover:bg-primary/80 hover:text-primary-foreground transition-colors"
-            >
-              {copiedSubId === subId ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-            </button>
-            {comment && (
-              <div className="text-xs text-muted-foreground italic bg-primary/5 border-l-2 border-primary/20 pl-2 py-1 mt-2">
-                {comment}
-              </div>
-            )}
-          </div>
-        )
+  const replacePlaceholders = useCallback(
+    (command: string) => {
+      let result = command
+      Object.entries(placeholders).forEach(([key, value]) => {
+        result = result.replace(new RegExp(`{{${key}}}`, "g"), value)
       })
+      return result
+    },
+    [placeholders],
+  )
+
+  const extractPlaceholders = (command: string): string[] =>
+    Array.from(new Set(Array.from(command.matchAll(/\{\{(\w+)\}\}/g), (m) => m[1])))
+
+  const renderTemplate = (text: string) =>
+    text.split(/(\{\{\w+\}\})/g).map((part, i) => {
+      const m = part.match(/^\{\{(\w+)\}\}$/)
+      if (!m) return <Fragment key={i}>{part}</Fragment>
+      const name = m[1]
+      if (name in placeholders) {
+        return (
+          <span key={`${selectedPlaceholderSet}-${i}`} title={`{{${name}}}`} className="cut cut-flash">
+            {placeholders[name] === "" ? <span className="opacity-60">empty</span> : placeholders[name]}
+          </span>
+        )
+      }
+      return (
+        <span key={i} title="No value in the active set" className="cut-empty">
+          {`{{${name}}}`}
+        </span>
+      )
+    })
+
+  // ----- selection & keyboard -----
+  const select = (item: Item) => {
+    setSelectedKey(itemKey(item))
+    setDetailOpen(true)
+  }
+
+  const moveSelection = (delta: number) => {
+    if (visibleItems.length === 0) return
+    const idx = selected ? visibleItems.indexOf(selected) : -1
+    const next = visibleItems[Math.max(0, Math.min(visibleItems.length - 1, idx + delta))]
+    setSelectedKey(itemKey(next))
+    requestAnimationFrame(() => {
+      listRef.current?.querySelector<HTMLElement>(`[data-key="${itemKey(next)}"]`)?.scrollIntoView({ block: "nearest" })
+    })
+  }
+
+  const copySelected = () => {
+    if (selected?.kind === "command") void copyAndConfirm(replacePlaceholders(selected.data.command), selected.data.id)
+  }
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (lightboxImage) return setLightboxImage(null)
+        if (detailOpen && !window.matchMedia("(min-width: 1024px)").matches) return setDetailOpen(false)
+      }
+      const target = e.target as HTMLElement | null
+      const inField = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
+      const inSearch = target === searchRef.current
+      if (e.key === "/" && !inField && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault()
+        searchRef.current?.focus()
+        return
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault()
+        searchRef.current?.focus()
+        searchRef.current?.select()
+        return
+      }
+      if (inField && !inSearch) return
+      if (e.key === "ArrowDown" || (!inField && e.key === "j")) {
+        e.preventDefault()
+        moveSelection(1)
+      } else if (e.key === "ArrowUp" || (!inField && e.key === "k")) {
+        e.preventDefault()
+        moveSelection(-1)
+      } else if (e.key === "Enter" && (inSearch || target?.dataset.key || target === document.body)) {
+        e.preventDefault()
+        copySelected()
+      }
     }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  })
 
-    // Non-multi-step commands: render as a single command block, even if it contains newlines.
-    const subId = `${cmd.id}-single`
-    return (
-      <div className="group relative font-mono text-sm rounded">
-        <div className="flex items-center rounded-md bg-muted/60 px-3 py-2 pr-9">
-          <span className="whitespace-pre-wrap break-words">{processedCommand}</span>
-        </div>
-        <button
-          type="button"
-          onClick={async (e) => {
-            e.stopPropagation()
+  const activeSet = placeholderSets.find((s) => s.id === selectedPlaceholderSet)
+  const isFiltering = q.length > 0 || selectedTags.length > 0
+  const clearFilters = () => {
+    setSearchQuery("")
+    setSelectedTags([])
+  }
 
-            const success = await copyText(processedCommand)
-            if (success) {
-              setCopiedSubId(subId)
-              setTimeout(() => setCopiedSubId(null), 2000)
+  // ----- sidebar -----
+  const sidebar = (
+    <>
+      <SidebarGroup>
+        <SidebarGroupLabel>Library</SidebarGroupLabel>
+        <SidebarGroupContent>
+          <SidebarMenu>
+            {(
+              [
+                ["all", "Everything", Layers, filteredCommands.length + filteredNotes.length],
+                ["commands", "Commands", SquareTerminal, filteredCommands.length],
+                ["notes", "Notes", FileText, filteredNotes.length],
+              ] as const
+            ).map(([value, label, Icon, count]) => (
+              <SidebarMenuItem key={value}>
+                <SidebarMenuButton isActive={viewFilter === value} onClick={() => setViewFilter(value)}>
+                  <Icon />
+                  <span>{label}</span>
+                </SidebarMenuButton>
+                <SidebarMenuBadge className="font-mono tabular-nums text-muted-foreground">{loading ? "" : count}</SidebarMenuBadge>
+              </SidebarMenuItem>
+            ))}
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
 
-              toast({
-                title: "Command copied",
-                description: "The command has been copied to your clipboard.",
-              })
-            } else {
-              toast({
-                title: "Copy failed",
-                description: "Unable to copy command to clipboard. Check browser permissions.",
-                variant: "destructive",
-              })
+      {placeholderSets.length > 0 && (
+        <SidebarGroup>
+          <SidebarGroupLabel>Placeholder set</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu role="radiogroup" aria-label="Placeholder set">
+              {[{ id: "none", name: "None" }, ...placeholderSets].map((set) => {
+                const active = selectedPlaceholderSet === set.id
+                return (
+                  <SidebarMenuItem key={set.id}>
+                    <SidebarMenuButton role="radio" aria-checked={active} isActive={active} onClick={() => setSelectedPlaceholderSet(set.id)}>
+                      {active ? <CircleDot className="text-primary" /> : <Circle className="opacity-50" />}
+                      <span className={set.id === "none" ? "text-muted-foreground" : ""}>{set.name}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      )}
+
+      {tags.length > 0 && (
+        <SidebarGroup>
+          <SidebarGroupLabel>Tags</SidebarGroupLabel>
+          {selectedTags.length > 0 && (
+            <SidebarGroupAction title="Clear tags" onClick={() => setSelectedTags([])}>
+              <X />
+              <span className="sr-only">Clear tags</span>
+            </SidebarGroupAction>
+          )}
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {tags.map((tag) => {
+                const active = selectedTags.includes(tag.id)
+                return (
+                  <SidebarMenuItem key={tag.id}>
+                    <SidebarMenuButton
+                      isActive={active}
+                      aria-pressed={active}
+                      onClick={() => setSelectedTags(active ? selectedTags.filter((id) => id !== tag.id) : [...selectedTags, tag.id])}
+                    >
+                      <span className="flex size-4 items-center justify-center">
+                        <span className="h-2 w-2 rounded-full" style={{ background: tagColor(tag.name) }} />
+                      </span>
+                      <span className="truncate">{tag.name}</span>
+                      {active && <Check className="ml-auto text-primary" />}
+                    </SidebarMenuButton>
+                    {!active && (
+                      <SidebarMenuBadge className="font-mono tabular-nums text-muted-foreground">{tagCount(tag.id)}</SidebarMenuBadge>
+                    )}
+                  </SidebarMenuItem>
+                )
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      )}
+    </>
+  )
+
+  // ----- toolbar -----
+  const toolbar = (
+    <>
+      <div className="relative ml-auto w-full max-w-md md:ml-4">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <input
+          ref={searchRef}
+          type="search"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setSearchQuery("")
+              e.currentTarget.blur()
             }
           }}
-          className="hidden group-hover:flex items-center justify-center absolute top-3 right-3 h-6 w-6 rounded border border-border bg-card/80 hover:bg-primary/80 hover:text-primary-foreground transition-colors"
-        >
-          {copiedSubId === subId ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-        </button>
+          placeholder="Search commands and notes"
+          aria-label="Search commands and notes"
+          className="h-9 w-full rounded-lg border border-input bg-card pl-9 pr-16 text-sm text-foreground placeholder:text-muted-foreground transition-colors focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-primary/20 [&::-webkit-search-cancel-button]:hidden"
+        />
+        {searchQuery ? (
+          <button
+            type="button"
+            onClick={() => setSearchQuery("")}
+            aria-label="Clear search"
+            className="absolute right-1.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        ) : (
+          <span className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 items-center gap-1 sm:flex">
+            <kbd className="rounded border border-input bg-secondary px-1.5 font-mono text-[10.5px] leading-5 text-muted-foreground">⌘K</kbd>
+          </span>
+        )}
       </div>
+      {activeSet && (
+        <span className="hidden shrink-0 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-2 py-1 text-xs font-medium text-primary sm:inline-flex">
+          <CircleDot className="h-3.5 w-3.5" /> {activeSet.name}
+        </span>
+      )}
+      <Link
+        href="/editor"
+        className="hidden h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 active:scale-[0.98] lg:inline-flex"
+      >
+        <Plus className="h-4 w-4" /> New
+      </Link>
+    </>
+  )
+
+  // ----- list -----
+  const renderRow = (item: Item) => {
+    const key = itemKey(item)
+    const isSel = selectedKey === key
+    const isCmd = item.kind === "command"
+    const title = isCmd ? item.data.name : item.data.title
+    const sub = isCmd
+      ? item.data.description || item.data.command
+      : item.data.content.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/[#*`>_-]/g, "").replace(/\s+/g, " ").trim()
+    const Icon = isCmd ? SquareTerminal : FileText
+    return (
+      <li key={key}>
+        <button
+          type="button"
+          data-key={key}
+          onClick={() => select(item)}
+          aria-current={isSel ? "true" : undefined}
+          className={`group relative flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors duration-100 focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${
+            isSel ? "bg-secondary" : "hover:bg-secondary/50"
+          }`}
+        >
+          {isSel && <span aria-hidden="true" className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-primary" />}
+          <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${isSel ? "text-primary" : "text-muted-foreground"}`} aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-2">
+              <span className="truncate text-sm font-medium text-foreground">{title}</span>
+              {isCmd && item.data.is_multi_step && (
+                <span className="shrink-0 rounded bg-background/60 px-1 font-mono text-[10px] text-muted-foreground">
+                  {item.data.command.split("\n").filter((l) => l.trim()).length} steps
+                </span>
+              )}
+            </span>
+            <span className={`mt-0.5 block truncate text-[13px] text-muted-foreground ${isCmd && !item.data.description ? "font-mono text-xs" : ""}`}>
+              {sub || "—"}
+            </span>
+          </span>
+          {item.data.tags && item.data.tags.length > 0 && (
+            <span className="mt-1.5 flex shrink-0 -space-x-0.5" title={item.data.tags.map((t) => t.name).join(", ")}>
+              {item.data.tags.slice(0, 4).map((t) => (
+                <span key={t.id} className="h-2 w-2 rounded-full ring-2 ring-background" style={{ background: tagColor(t.name) }} />
+              ))}
+            </span>
+          )}
+        </button>
+      </li>
     )
   }
 
-  const extractPlaceholders = (command: string): string[] => {
-    const placeholderRegex = /\{\{(\w+)\}\}/g
-    const matches = command.matchAll(placeholderRegex)
-    return Array.from(new Set(Array.from(matches, (m) => m[1])))
-  }
+  const commandItems = visibleItems.filter((i) => i.kind === "command")
+  const noteItems = visibleItems.filter((i) => i.kind === "note")
 
-  const updatePlaceholder = (key: string, value: string) => {
-    const newPlaceholders = { ...placeholders, [key]: value }
-    setPlaceholders(newPlaceholders)
-    sessionStorage.setItem("placeholders", JSON.stringify(newPlaceholders))
-  }
+  const list = (
+    <div ref={listRef} className="h-full overflow-y-auto px-2 py-3">
+      {loading ? (
+        <ul className="space-y-1 px-1" aria-busy="true" aria-label="Loading">
+          {Array.from({ length: 7 }).map((_, i) => (
+            <li key={i} className="flex gap-3 px-2 py-2.5">
+              <div className="h-4 w-4 animate-pulse rounded bg-secondary" />
+              <div className="flex-1 space-y-2">
+                <div className="h-3.5 animate-pulse rounded bg-secondary" style={{ width: `${45 + ((i * 23) % 40)}%` }} />
+                <div className="h-3 w-4/5 animate-pulse rounded bg-secondary/60" />
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : commands.length === 0 && notes.length === 0 ? (
+        <EmptyState
+          icon={<Inbox className="h-5 w-5" />}
+          title="Your vault is empty"
+          body="Add commands in the editor. Write variables as {{target}} and fill them from a placeholder set."
+          action={
+            <Link href="/editor" className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+              <Plus className="h-4 w-4" /> Add a command
+            </Link>
+          }
+        />
+      ) : visibleItems.length === 0 ? (
+        <EmptyState
+          icon={<Search className="h-5 w-5" />}
+          title="No matches"
+          body={isFiltering ? (q ? `Nothing matches “${searchQuery.trim()}” with the current filters.` : "Nothing has all of the selected tags.") : "Nothing here yet."}
+          action={
+            isFiltering ? (
+              <button type="button" onClick={clearFilters} className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+                Clear search and tags
+              </button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          {commandItems.length > 0 && (
+            <section aria-label="Commands">
+              {viewFilter === "all" && <h2 className="eyebrow px-3 pb-1.5">Commands</h2>}
+              <ul className="space-y-0.5">{commandItems.map(renderRow)}</ul>
+            </section>
+          )}
+          {noteItems.length > 0 && (
+            <section aria-label="Notes">
+              {viewFilter === "all" && <h2 className="eyebrow px-3 pb-1.5">Notes</h2>}
+              <ul className="space-y-0.5">{noteItems.map(renderRow)}</ul>
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  )
 
-  const copyToClipboard = async (cmd: Command, id: string) => {
-    const processedCommand = replacePlaceholders(cmd.command)
+  // ----- detail -----
+  const CopyButton = ({ text, id, label, compact }: { text: string; id: string; label: string; compact?: boolean }) => (
+    <button
+      type="button"
+      onClick={() => void copyAndConfirm(text, id)}
+      aria-label={label}
+      className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border text-xs font-medium transition-colors duration-150 active:scale-[0.97] ${
+        compact ? "h-8 w-8 md:h-7 md:w-7" : "h-8 px-2.5"
+      } ${copiedId === id ? "border-success/40 text-success" : "border-input bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground"}`}
+    >
+      {copiedId === id ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+      {!compact && (copiedId === id ? "Copied" : "Copy")}
+    </button>
+  )
 
-    const success = await copyText(processedCommand)
-    if (success) {
-      setCopiedId(id)
-      setTimeout(() => setCopiedId(null), 2000)
-
-      toast({
-        title: "Command copied",
-        description: "The command has been copied to your clipboard.",
-      })
-    } else {
-      toast({
-        title: "Copy failed",
-        description: "Unable to copy command to clipboard. Check browser permissions.",
-        variant: "destructive",
-      })
-    }
-  }
-
-  // Get all unique placeholders from filtered commands
-  const allPlaceholders = Array.from(new Set(filteredCommands.flatMap((cmd) => extractPlaceholders(cmd.command))))
-
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-[#020617]">
-      {/* Header */}
-      <header className="border-b border-primary/40 bg-card/95 shadow-[0_1px_0_rgba(15,23,42,0.9)]">
-        <div className="container mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Terminal className="w-8 h-8 text-primary" />
-              <Link href="/vault" aria-label="Go to main page">
-                <h1 className="text-2xl font-bold font-mono text-foreground">
-                  CMDvault
-                </h1>
+  const renderDetail = (item: Item) => {
+    if (item.kind === "note") {
+      const note = item.data
+      return (
+        <article className="mx-auto max-w-3xl px-5 py-6 sm:px-8 sm:py-8">
+          <DetailHeader
+            kind="Note"
+            number={`N${pad2(notes.indexOf(note) + 1)}`}
+            title={note.title}
+            tags={note.tags}
+            actions={
+              <Link
+                href={`/editor?noteId=${note.id}`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-input bg-card px-3 text-sm font-medium text-foreground transition hover:bg-secondary"
+              >
+                <Pencil className="h-4 w-4" /> Edit
               </Link>
-            </div>
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={() => router.push("/editor")} className="font-mono">
-                  <Settings className="w-4 h-4 mr-2" />
-                  Editor
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => router.push("/profile")} className="font-mono">
-                  <User className="w-4 h-4 mr-2" />
-                  Profile
-                </Button>
-                <Button variant="outline" size="sm" onClick={handleLogout} className="font-mono bg-transparent">
-                  <LogOut className="w-4 h-4 mr-2" />
-                  Logout
-                </Button>
-              </div>
+            }
+          />
+          <div className="mt-6">
+            <NoteMarkdown content={note.content} onCopy={(text) => void copyAndConfirm(text)} onOpenImage={(img) => setLightboxImage(img)} />
           </div>
-        </div>
-      </header>
+        </article>
+      )
+    }
 
-      <main className="container mx-auto px-4 py-8">
-        {/* Search, type filter, and tags panel */}
-        <div className="mb-8">
-          <div className="rounded-2xl border border-primary/40 bg-card/95 shadow-lg shadow-black/60 hover:border-primary hover:shadow-[0_0_25px_rgba(34,197,94,0.25)] transition-colors duration-200 px-4 py-4 md:px-5 md:py-5 flex flex-col gap-4">
-            {/* Top row: search + selects */}
-            <div className="flex flex-col md:flex-row md:items-center gap-3">
-              {/* Search Input */}
-              <div className="relative flex-1 min-w-[220px]">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground w-4 h-4" />
-                <Input
-                  type="text"
-                  placeholder="Search commands and notes..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-10 pr-4 h-11 font-mono text-sm bg-background/80 border-border/80"
-                />
-              </div>
+    const cmd = item.data
+    const names = extractPlaceholders(cmd.command)
+    const missing = names.filter((n) => !(n in placeholders))
+    const lines = cmd.is_multi_step ? cmd.command.split("\n").filter((l) => l.trim()) : [cmd.command]
+    const steps = commandSteps[cmd.id] || []
 
-              <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto md:justify-end">
-                {/* View filter: commands / notes */}
-                <div className="w-full sm:w-40">
-                  <Select
-                    value={viewFilter}
-                    onValueChange={(value) => setViewFilter(value as "all" | "commands" | "notes")}
-                  >
-                    <SelectTrigger className="w-full font-mono h-11 text-xs bg-card/95 border border-primary/50 text-foreground shadow-sm shadow-black/40 hover:border-primary hover:shadow-md focus:ring-2 focus:ring-primary/30">
-                      <SelectValue placeholder="View">
-                        {viewFilter === "all" ? "All" : viewFilter === "commands" ? "Commands" : "Notes"}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all" className="font-mono text-xs">All</SelectItem>
-                      <SelectItem value="commands" className="font-mono text-xs">Commands</SelectItem>
-                      <SelectItem value="notes" className="font-mono text-xs">Notes</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {/* Placeholder set select */}
-                {placeholderSets.length > 0 && (
-                  <div className="w-full sm:w-64">
-                    <Select value={selectedPlaceholderSet} onValueChange={setSelectedPlaceholderSet}>
-                      <SelectTrigger className="w-full font-mono h-11 text-sm bg-background/80 border-border/80">
-                        <SelectValue placeholder="Placeholder set: None">
-                          {selectedPlaceholderSet && selectedPlaceholderSet !== "none"
-                            ? `Placeholder set: ${placeholderSets.find((s) => s.id === selectedPlaceholderSet)?.name}`
-                            : "Placeholder set: None"}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none" className="font-mono">None</SelectItem>
-                        {placeholderSets.map((set) => (
-                          <SelectItem key={set.id} value={set.id} className="font-mono">
-                            {set.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Divider */}
-            <div className="h-px bg-border/60" />
-
-            {/* Tags row */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-muted-foreground font-mono tracking-[0.18em] uppercase">
-                  Filter by tags
-                </span>
-                {selectedTags.length > 0 && (
-                  <button
-                    onClick={() => setSelectedTags([])}
-                    className="text-[11px] text-muted-foreground hover:text-foreground font-mono px-2 py-0.5 rounded border border-border/60 bg-background/70"
-                  >
-                    Clear all
-                  </button>
-                )}
-              </div>
-
-              <div className="rounded-xl border border-primary/30 bg-background/90 shadow-[0_0_0_1px_rgba(15,23,42,0.9)] hover:border-primary hover:shadow-[0_0_18px_rgba(34,197,94,0.25)] transition-colors duration-200 px-3 py-2">
-                {tags.length === 0 ? (
-                  <p className="text-xs text-muted-foreground font-mono italic">No tags defined</p>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {tags.map((tag) => {
-                      const active = selectedTags.includes(tag.id)
-                      return (
-                        <button
-                          key={tag.id}
-                          type="button"
-                          onClick={() => {
-                            if (active) {
-                              setSelectedTags(selectedTags.filter((id) => id !== tag.id))
-                            } else {
-                              setSelectedTags([...selectedTags, tag.id])
-                            }
-                          }}
-                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-mono border transition-colors ${
-                            active
-                              ? "bg-primary/90 text-primary-foreground border-primary shadow-sm"
-                              : "bg-background/80 text-muted-foreground border-border hover:border-primary/70 hover:text-foreground"
-                          }`}
-                        >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${
-                              active ? "bg-primary-foreground" : "bg-primary/70"
-                            }`}
-                          />
-                          {tag.name}
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Expand view toggle (commands & notes) */}
-        {(showCommandsSection || showNotesSection) && (
-          <div className="mb-3 flex justify-end">
-            <div className="inline-flex items-center gap-2 text-xs text-muted-foreground font-mono bg-card/80 border border-border rounded-full px-3 py-1">
-              <span className="text-[11px]">Expand view</span>
-              <Switch
-                checked={compactView}
-                onCheckedChange={(checked) => {
-                  setCompactView(checked)
-                  if (!checked) setExpandedCommandId(null)
-                }}
-                className="scale-90"
-              />
-              <span className="text-[11px] opacity-70">
-                {compactView ? "On" : "Off"}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* Commands Section (no title) */}
-        {showCommandsSection ? (
-          <div className="space-y-4">
-            {filteredCommands.length === 0 ? (
-              <div className="text-center py-12 bg-card/95 border border-primary/30 rounded-lg shadow-md shadow-black/50">
-                <p className="text-muted-foreground font-mono">No commands found</p>
-              </div>
-            ) : (
-              filteredCommands.map((cmd) => {
-                const isCompact = !compactView
-                const isExpanded = !isCompact || expandedCommandId === cmd.id
-                const descSnippet =
-                  cmd.description.length > 140
-                    ? `${cmd.description.slice(0, 137)}...`
-                    : cmd.description
-
-                return (
-                  <div
-                    key={cmd.id}
-                    className="bg-card/95 border border-primary/30 rounded-lg p-4 shadow-md shadow-black/50 hover:border-primary hover:shadow-[0_0_22px_rgba(34,197,94,0.25)] transition-colors duration-200"
-                    onMouseEnter={() => {
-                      if (!isCompact) return
-                      setExpandedCommandId(cmd.id)
-                    }}
-                    onMouseLeave={() => {
-                      if (!isCompact) return
-                      if (expandedCommandId === cmd.id) setExpandedCommandId(null)
-                    }}
-                  >
-                    <div className="flex items-start justify-between mb-2 cursor-default">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 mb-1">
-                          <h3 className="text-lg font-semibold font-mono text-foreground">
-                            {cmd.name}
-                          </h3>
-                          {cmd.tags && cmd.tags.length > 0 && (
-                            <div className="flex flex-wrap gap-1">
-                              {cmd.tags.map((tag) => (
-                                <span
-                                  key={tag.id}
-                                  className="text-[11px] font-mono text-primary bg-primary/10 px-2 py-0.5 rounded-full"
-                                >
-                                  {tag.name}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      <div className="ml-3 flex-shrink-0 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                        <Button
-                          size="icon"
-                          variant="outline"
-                          onClick={() => router.push(`/editor?commandId=${cmd.id}`)}
-                          className="h-7 w-7 p-0 rounded-full font-mono"
-                          aria-label="Edit in Editor"
-                          title="Edit in Editor"
-                        >
-                          <Edit className="w-4 h-4" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="outline"
-                          onClick={() => {
-                            copyToClipboard(cmd, cmd.id)
-                          }}
-                          className="h-7 w-7 p-0 rounded-full font-mono"
-                          aria-label="Copy command"
-                          title="Copy command"
-                        >
-                          {copiedId === cmd.id ? (
-                            <Check className="w-4 h-4" />
-                          ) : (
-                            <Copy className="w-4 h-4" />
-                          )}
-                        </Button>
-                      </div>
-                    </div>
-
-                    {/* Description */}
-                    <p className="text-sm text-muted-foreground mb-2 font-mono whitespace-pre-wrap">
-                      {isCompact && !isExpanded ? descSnippet : cmd.description}
-                    </p>
-
-                    {/* Detailed body (animated open/close) */}
-                    <div
-                      className={`transition-all duration-200 ease-out ${
-                        isExpanded
-                          ? "mt-3 max-h-[60vh] opacity-100 space-y-2 overflow-y-auto pr-1"
-                          : "max-h-0 opacity-0 overflow-hidden"
-                      }`}
-                    >
-                      <div className="space-y-1">{renderCommand(cmd)}</div>
-                    </div>
-                  </div>
-                )
-              })
-            )}
-          </div>
-        ) : null}
-
-        {/* Notes Section (no title, compact behavior controlled by toggle) */}
-        {showNotesSection ? (
-          <div className="mt-8 space-y-4">
-            {filteredNotes.length === 0 ? (
-              <div className="text-center py-12 bg-card/95 border border-primary/30 rounded-lg shadow-md shadow-black/50">
-                <p className="text-muted-foreground font-mono">No notes found</p>
-              </div>
-            ) : (
-              filteredNotes.map((note) => {
-                const isExpanded = expandedNoteId === note.id
-
-                // Build a short multi-line snippet of the first ~3–4 lines
-                const lines = note.content.split(/\r?\n/)
-                const snippetLines = lines.slice(0, 4)
-                const snippetText = snippetLines.join("\n")
-
-                return (
-                  <div key={note.id} className="bg-card/95 border border-primary/30 rounded-lg p-4 mb-4 shadow-md shadow-black/50 hover:border-primary hover:shadow-[0_0_22px_rgba(34,197,94,0.25)] transition-colors duration-200">
-                    <div
-                      className="cursor-pointer"
-                      onClick={() =>
-                        setExpandedNoteId(isExpanded ? null : note.id)
-                      }
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex-1">
-                          <div className="flex flex-wrap items-center gap-2 mb-1">
-                            <h3 className="text-lg font-semibold font-mono text-foreground">
-                              {note.title}
-                            </h3>
-                            {note.tags && note.tags.length > 0 && (
-                              <div className="flex flex-wrap gap-1">
-                                {note.tags.map((tag) => (
-                                  <span
-                                    key={tag.id}
-                                    className="text-[11px] font-mono text-primary bg-primary/10 px-2 py-0.5 rounded-full"
-                                  >
-                                    {tag.name}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                          <Button
-                            size="icon"
-                            variant="outline"
-                            onClick={() => router.push(`/editor?noteId=${note.id}`)}
-                            className="h-7 w-7 p-0 rounded-full font-mono"
-                            aria-label="Edit in Editor"
-                            title="Edit in Editor"
-                          >
-                            <Edit className="w-4 h-4" />
-                          </Button>
-                          <div className="text-muted-foreground text-xs font-mono">
-                            {isExpanded ? "Hide" : "Show"}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Note preview / full content */}
-                    {isExpanded ? (
-                      <div className="mt-3 rounded-lg border border-primary/30 bg-gradient-to-br from-primary/10 via-background to-background px-4 py-3 max-h-[60vh] overflow-auto">
-                        <div className="font-mono text-sm text-foreground whitespace-pre-wrap break-words">
-                          <ReactMarkdown
-                            components={{
-                              h1: (props: any) => (
-                                <h1 className="text-xl font-bold text-primary mb-2" {...props} />
-                              ),
-                              h2: (props: any) => (
-                                <h2 className="text-lg font-semibold text-primary mb-2" {...props} />
-                              ),
-                              h3: (props: any) => (
-                                <h3 className="text-base font-semibold text-primary mb-1" {...props} />
-                              ),
-                              strong: (props: any) => (
-                                <strong className="text-primary font-semibold" {...props} />
-                              ),
-                              code: (props: any) => {
-                                const { inline, children, className, ...rest } = props
-                                const text = typeof children === "string" ? children : Array.isArray(children) ? children.join("") : ""
-
-                                // If inline code contains newlines, treat it as a block code section
-                                const isMultiLineInline = inline && typeof text === "string" && text.includes("\n")
-
-                                if (!inline || isMultiLineInline) {
-                                  const langMatch = typeof className === "string" ? className.match(/language-([\w+-]+)/) : null
-                                  const langLabel = langMatch?.[1]?.toUpperCase()
-
-                                  const handleCopyBlock = async () => {
-                                    if (typeof text !== "string" || text.trim().length === 0) return
-                                    await copyText(text)
-                                  }
-
-                                  return (
-                                    <div className="mt-3 rounded-lg bg-black/80 border border-primary/60 shadow-[0_0_18px_rgba(34,197,94,0.25)] overflow-hidden group relative">
-                                      {langLabel && (
-                                        <div className="flex items-center justify-between px-3 py-1 border-b border-primary/40 bg-black/70 text-[10px] font-mono tracking-widest text-primary/80 uppercase">
-                                          <span>{langLabel}</span>
-                                        </div>
-                                      )}
-                                      <button
-                                        type="button"
-                                        onClick={handleCopyBlock}
-                                        className="hidden group-hover:flex items-center justify-center absolute top-2 right-2 h-6 w-6 rounded border border-primary/50 bg-black/80 hover:bg-primary/80 hover:text-primary-foreground transition-colors"
-                                      >
-                                        <Copy className="w-3 h-3" />
-                                      </button>
-                                      <pre
-                                        className="px-4 py-3 overflow-x-auto text-emerald-300 text-[13px] leading-relaxed"
-                                        {...rest}
-                                      >
-                                        {children}
-                                      </pre>
-                                    </div>
-                                  )
-                                }
-
-                                // True inline code (single line)
-                                const handleCopyInline = async () => {
-                                  if (typeof text !== "string" || text.trim().length === 0) return
-                                  await copyText(text)
-                                }
-
-                                return (
-                                  <span className="inline-flex items-center gap-1">
-                                    <code
-                                      className="px-1 py-0.5 rounded bg-black/70 text-emerald-400 text-[0.85em]"
-                                      {...rest}
-                                    >
-                                      {children}
-                                    </code>
-                                    <button
-                                      type="button"
-                                      onClick={handleCopyInline}
-                                      className="inline-flex items-center justify-center h-4 w-4 rounded border border-border/60 bg-black/70 hover:bg-primary/80 hover:text-primary-foreground transition-colors"
-                                    >
-                                      <Copy className="w-2.5 h-2.5" />
-                                    </button>
-                                  </span>
-                                )
-                              },
-                              li: (props: any) => (
-                                <li className="ml-4 list-disc text-sm text-foreground" {...props} />
-                              ),
-                              img: (props: any) => (
-                                (() => {
-                                  const rawAlt = typeof props.alt === "string" ? props.alt : ""
-                                  const parts = rawAlt.split("|").map((p: string) => p.trim()).filter(Boolean)
-
-                                  const cleanAltParts: string[] = []
-                                  let width: number | undefined
-                                  let height: number | undefined
-
-                                  for (const part of parts) {
-                                    const w = part.match(/^w=(\d+)$/i)
-                                    const h = part.match(/^h=(\d+)$/i)
-                                    if (w) {
-                                      width = Number(w[1])
-                                      continue
-                                    }
-                                    if (h) {
-                                      height = Number(h[1])
-                                      continue
-                                    }
-                                    cleanAltParts.push(part)
-                                  }
-
-                                  const cleanAlt = cleanAltParts.join(" | ")
-
-                                  return (
-                                    <img
-                                      {...props}
-                                      alt={cleanAlt}
-                                      style={{
-                                        maxWidth: "100%",
-                                        width: width ? `${width}px` : "400px",
-                                        height: height ? `${height}px` : undefined,
-                                      }}
-                                      className="h-auto rounded-lg border border-primary/30 shadow-sm shadow-black/40 cursor-zoom-in"
-                                      onClick={() => {
-                                        const src = typeof props.src === "string" ? props.src : ""
-                                        if (!src) return
-                                        setLightboxImage({ src, alt: cleanAlt || "Image" })
-                                      }}
-                                    />
-                                  )
-                                })()
-                              ),
-                              p: (props: any) => (
-                                <p className="mb-2 text-sm text-foreground" {...props} />
-                              ),
-                            }}
-                          >
-                            {note.content}
-                          </ReactMarkdown>
-                        </div>
-                      </div>
-                    ) : (
-                      compactView && (
-                        <p className="mt-2 text-sm text-muted-foreground font-mono whitespace-pre-line">
-                          {snippetText}
-                          {lines.length > snippetLines.length ? "\n..." : ""}
-                        </p>
-                      )
-                    )}
-                  </div>
-                )
-              })
-            )}
-          </div>
-        ) : null}
-        {lightboxImage && (
-          <div
-            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => setLightboxImage(null)}
-          >
-            <div
-              className="relative max-w-[95vw] max-h-[90vh]"
-              onClick={(e) => e.stopPropagation()}
-            >
+    return (
+      <article className="mx-auto max-w-3xl px-5 py-6 sm:px-8 sm:py-8">
+        <DetailHeader
+          kind={cmd.is_multi_step ? `Command · ${lines.length} steps` : "Command"}
+          number={`K${pad2(commands.indexOf(cmd) + 1)}`}
+          title={cmd.name}
+          tags={cmd.tags}
+          actions={
+            <>
+              <Link
+                href={`/editor?commandId=${cmd.id}`}
+                aria-label="Edit command"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-input bg-card text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+              >
+                <Pencil className="h-4 w-4" />
+              </Link>
               <button
                 type="button"
-                aria-label="Close image"
-                onClick={() => setLightboxImage(null)}
-                className="absolute -top-3 -right-3 h-9 w-9 rounded-full border border-border bg-card/90 text-foreground hover:bg-card flex items-center justify-center"
+                onClick={() => void copyAndConfirm(replacePlaceholders(cmd.command), cmd.id)}
+                className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 active:scale-[0.98]"
               >
-                ×
+                {copiedId === cmd.id ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                {copiedId === cmd.id ? "Copied" : cmd.is_multi_step ? "Copy all" : "Copy"}
+                <kbd className="hidden rounded bg-primary-foreground/15 px-1 font-mono text-[10px] lg:inline">↵</kbd>
               </button>
-              <img
-                src={lightboxImage.src}
-                alt={lightboxImage.alt}
-                onLoad={(e) => {
-                  const img = e.currentTarget
-                  const naturalWidth = img.naturalWidth
-                  const naturalHeight = img.naturalHeight
-                  setLightboxImage((prev) =>
-                    prev ? { ...prev, naturalWidth, naturalHeight } : prev,
-                  )
-                }}
-                style={{
-                  maxWidth: "95vw",
-                  maxHeight: "90vh",
-                  width: lightboxImage.naturalWidth ? `${lightboxImage.naturalWidth}px` : undefined,
-                  height: lightboxImage.naturalHeight ? `${lightboxImage.naturalHeight}px` : undefined,
-                }}
-                className="rounded-lg border border-primary/30 shadow-xl"
-              />
-              <div className="mt-2 text-center text-xs text-muted-foreground font-mono">
-                {typeof lightboxImage.naturalWidth === "number" && typeof lightboxImage.naturalHeight === "number"
-                  ? `${lightboxImage.naturalWidth}×${lightboxImage.naturalHeight}px`
-                  : ""}
-                {" "}
-                Press Esc to close
-              </div>
+            </>
+          }
+        />
+
+        {cmd.description && <p className="mt-4 max-w-[68ch] whitespace-pre-wrap text-[15px] leading-relaxed text-slate-300">{cmd.description}</p>}
+
+        {names.length > 0 && (
+          <div className="mt-6 rounded-lg border border-border bg-card/60">
+            <div className="flex items-center justify-between gap-3 border-b border-border px-3.5 py-2">
+              <span className="eyebrow">Placeholders</span>
+              <span className="text-xs text-muted-foreground">
+                {activeSet ? (
+                  <>
+                    from <span className="font-medium text-foreground">{activeSet.name}</span>
+                  </>
+                ) : (
+                  "no set selected"
+                )}
+              </span>
             </div>
+            <dl className="grid gap-x-6 gap-y-1.5 px-3.5 py-3 font-mono text-[13px] sm:grid-cols-2">
+              {names.map((n) => (
+                <div key={n} className="flex min-w-0 items-baseline gap-2">
+                  <dt className="shrink-0 text-muted-foreground">{n}</dt>
+                  <dd className="min-w-0 truncate">
+                    {n in placeholders ? (
+                      <span key={selectedPlaceholderSet} className="cut cut-flash">{placeholders[n] || "empty"}</span>
+                    ) : (
+                      <span className="text-warning">not set</span>
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            {missing.length > 0 && (
+              <p className="border-t border-border px-3.5 py-2 text-xs text-muted-foreground">
+                {missing.length === names.length ? "Pick a placeholder set in the sidebar" : `${missing.length} not in this set`} ·{" "}
+                <Link href="/editor" className="text-primary underline-offset-4 hover:underline">
+                  manage sets
+                </Link>
+              </p>
+            )}
           </div>
         )}
-      </main>
+
+        <div className="mt-6">
+          {cmd.is_multi_step ? (
+            <ol className="space-y-4">
+              {lines.map((line, index) => {
+                const n = index + 1
+                const comment = steps.find((s) => s.step_number === n)?.comment || ""
+                return (
+                  <li key={index} className="grid grid-cols-[1.5rem_1fr] gap-x-3">
+                    <span className="mt-2.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-secondary font-mono text-[11px] font-medium text-muted-foreground">
+                      {n}
+                    </span>
+                    <div className="min-w-0">
+                      {comment && <p className="mb-1.5 mt-2.5 text-sm text-slate-300">{comment}</p>}
+                      <CodeWell>
+                        <code className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{renderTemplate(line)}</code>
+                        <CopyButton text={replacePlaceholders(line)} id={`${cmd.id}-${n}`} label={`Copy step ${n}`} compact />
+                      </CodeWell>
+                    </div>
+                  </li>
+                )
+              })}
+            </ol>
+          ) : (
+            <CodeWell large>
+              <code className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{renderTemplate(cmd.command)}</code>
+            </CodeWell>
+          )}
+        </div>
+      </article>
+    )
+  }
+
+  return (
+    <AppShell title="Vault" toolbar={toolbar} sidebar={sidebar}>
+      <div className="flex h-[calc(100dvh-3.5rem)] min-h-0">
+        <div className="w-full shrink-0 border-border lg:w-[22rem] lg:border-r xl:w-[24rem]">{list}</div>
+
+        {/* Detail: beside the list on wide screens, over it on narrow ones */}
+        <section
+          aria-label="Details"
+          className={`min-w-0 flex-1 overflow-y-auto bg-background max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:transition-transform max-lg:duration-200 motion-reduce:transition-none ${
+            detailOpen ? "max-lg:translate-x-0" : "max-lg:pointer-events-none max-lg:translate-x-full"
+          }`}
+        >
+          <div className="sticky top-0 z-10 flex h-14 items-center gap-2 border-b border-border bg-background/90 px-2 backdrop-blur lg:hidden">
+            <button
+              type="button"
+              onClick={() => setDetailOpen(false)}
+              className="inline-flex h-10 items-center gap-1 rounded-lg px-2 text-sm font-medium text-muted-foreground hover:text-foreground"
+            >
+              <ChevronLeft className="h-5 w-5" /> Vault
+            </button>
+          </div>
+          {selected ? (
+            renderDetail(selected)
+          ) : (
+            !loading &&
+            visibleItems.length > 0 && (
+              <div className="hidden h-full items-center justify-center lg:flex">
+                <p className="text-sm text-muted-foreground">Select a command or note.</p>
+              </div>
+            )
+          )}
+          {!loading && visibleItems.length > 0 && (
+            <p className="hidden px-8 pb-8 text-xs text-muted-foreground lg:block">
+              <Kbd>↑</Kbd> <Kbd>↓</Kbd> move · <Kbd>↵</Kbd> copy · <Kbd>/</Kbd> search
+            </p>
+          )}
+        </section>
+      </div>
+
+      {lightboxImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxImage.alt}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-sm animate-in fade-in-0 duration-150"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div className="relative max-h-[90vh] max-w-[95vw]" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              aria-label="Close image"
+              onClick={() => setLightboxImage(null)}
+              className="absolute -right-3 -top-3 inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card text-foreground hover:bg-secondary"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <img
+              src={lightboxImage.src}
+              alt={lightboxImage.alt}
+              onLoad={(e) => {
+                const { naturalWidth, naturalHeight } = e.currentTarget
+                setLightboxImage((prev) => (prev ? { ...prev, naturalWidth, naturalHeight } : prev))
+              }}
+              style={{
+                maxWidth: "95vw",
+                maxHeight: "85vh",
+                width: lightboxImage.naturalWidth ? `${lightboxImage.naturalWidth}px` : undefined,
+                height: lightboxImage.naturalHeight ? `${lightboxImage.naturalHeight}px` : undefined,
+              }}
+              className="rounded-lg border border-border"
+            />
+            <p className="mt-2 text-center font-mono text-xs text-muted-foreground">
+              {typeof lightboxImage.naturalWidth === "number" && `${lightboxImage.naturalWidth}×${lightboxImage.naturalHeight}px · `}
+              Esc to close
+            </p>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  )
+}
+
+function DetailHeader({
+  kind,
+  number,
+  title,
+  tags,
+  actions,
+}: {
+  kind: string
+  number: string
+  title: string
+  tags?: Tag[]
+  actions: React.ReactNode
+}) {
+  return (
+    <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="min-w-0">
+        <p className="flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="font-mono">{number}</span>
+          <span aria-hidden="true">·</span>
+          <span>{kind}</span>
+        </p>
+        <h2 className="mt-1 text-2xl font-semibold tracking-tight text-foreground [text-wrap:balance]">{title}</h2>
+        {tags && tags.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {tags.map((t) => (
+              <TagChip key={t.id} name={t.name} />
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-2">{actions}</div>
+    </header>
+  )
+}
+
+function CodeWell({ children, large }: { children: React.ReactNode; large?: boolean }) {
+  return (
+    <div
+      className={`flex items-start gap-3 rounded-lg border border-border bg-well font-mono text-foreground ${
+        large ? "px-4 py-4 text-[14px] leading-7" : "py-2 pl-3.5 pr-2 text-[13px] leading-6"
+      }`}
+    >
+      <span aria-hidden="true" className="select-none text-primary/70">
+        $
+      </span>
+      {children}
+    </div>
+  )
+}
+
+function Kbd({ children }: { children: React.ReactNode }) {
+  return <kbd className="rounded border border-input bg-secondary px-1 font-mono text-[10.5px] text-muted-foreground">{children}</kbd>
+}
+
+function EmptyState({ icon, title, body, action }: { icon: React.ReactNode; title: string; body: string; action?: React.ReactNode }) {
+  return (
+    <div className="flex flex-col items-center px-6 py-16 text-center">
+      <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-secondary text-muted-foreground">{icon}</span>
+      <h2 className="mt-4 text-sm font-semibold text-foreground">{title}</h2>
+      <p className="mt-1 max-w-[30ch] text-[13px] text-muted-foreground">{body}</p>
+      {action && <div className="mt-4">{action}</div>}
     </div>
   )
 }

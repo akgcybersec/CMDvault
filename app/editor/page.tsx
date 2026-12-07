@@ -48,7 +48,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Terminal, ArrowLeft, Trash2, Edit, Plus, Save, X, ChevronDown, ChevronUp, Settings } from "lucide-react"
+import { AppShell } from "@/components/app-shell"
+import { TagChip, TagToggle } from "@/components/tag-chip"
+import { SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
+import { SquareTerminal, FileText, Tag as TagIcon, Braces, Layers } from "lucide-react"
+import { Trash2, Edit, Plus, Save, X, ChevronDown, ChevronUp, Settings } from "lucide-react"
 import { ConfirmDialog, useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { useToast } from "@/hooks/use-toast"
 import ReactMarkdown from "react-markdown"
@@ -965,104 +969,56 @@ function EditorPageImpl() {
 
   return (
     <>
-      <div className="min-h-screen bg-gradient-to-br from-background via-background to-[#020617]">
-      {/* Header */}
-      <header className="border-b border-primary/40 bg-card/95 shadow-[0_1px_0_rgba(15,23,42,0.9)]">
-        <div className="container mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Terminal className="w-8 h-8 text-primary" />
-              <Link href="/vault" aria-label="Go to main page">
-                <h1 className="text-2xl font-bold font-mono text-foreground">
-                  CMDvault – Editor
-                </h1>
-              </Link>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => router.push("/vault")} className="font-mono">
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back to Vault
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      <main className="container mx-auto px-4 py-8">
-        {/* Tabs */}
-        <div className="flex flex-wrap items-center gap-3 mb-6">
-          {/* Primary content tabs */}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant={activeTab === "commands" ? "default" : "outline"}
-              onClick={() => {
-                setActiveTab("commands")
-                resetForm()
-                resetTagForm()
-              }}
-              className="font-mono"
-            >
-              Commands
-            </Button>
-            <Button
-              variant={activeTab === "notes" ? "default" : "outline"}
-              onClick={() => {
-                setActiveTab("notes")
-                resetForm()
-                resetTagForm()
-              }}
-              className="font-mono"
-            >
-              Notes
-            </Button>
-          </div>
-
-          {/* Config dropdown on the right */}
-          <div className="ml-auto w-full sm:w-auto flex justify-start sm:justify-end">
-            <Select
-              value={configTabValue}
-              onValueChange={(value) => {
-                const v = value as "tags" | "placeholders" | "placeholderSets"
-                setActiveTab(v)
-                resetForm()
-                resetTagForm()
-              }}
-            >
-              <SelectTrigger className="w-full sm:w-48 h-9 px-3 font-mono text-xs bg-transparent border border-border flex items-center gap-2 hover:bg-muted/40">
-                <Settings className="w-3 h-3" />
-                <SelectValue>
-                  {!configTabValue
-                    ? "Config"
-                    : configTabValue === "tags"
-                      ? "Tags"
-                      : configTabValue === "placeholders"
-                        ? "Placeholders"
-                        : "Placeholder Sets"}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="tags" className="font-mono text-xs">
-                  Tags
-                </SelectItem>
-                <SelectItem value="placeholders" className="font-mono text-xs">
-                  Placeholders
-                </SelectItem>
-                <SelectItem value="placeholderSets" className="font-mono text-xs">
-                  Placeholder Sets
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
+      <AppShell
+        title={
+          { commands: "Commands", notes: "Notes", tags: "Tags", placeholders: "Placeholders", placeholderSets: "Placeholder sets" }[
+            activeTab as "commands"
+          ] ?? "Editor"
+        }
+        sidebar={
+          <SidebarGroup>
+            <SidebarGroupLabel>Edit</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {(
+                  [
+                    ["commands", "Commands", SquareTerminal],
+                    ["notes", "Notes", FileText],
+                    ["tags", "Tags", TagIcon],
+                    ["placeholders", "Placeholders", Braces],
+                    ["placeholderSets", "Placeholder sets", Layers],
+                  ] as const
+                ).map(([value, label, Icon]) => (
+                  <SidebarMenuItem key={value}>
+                    <SidebarMenuButton
+                      isActive={activeTab === value}
+                      onClick={() => {
+                        setActiveTab(value)
+                        resetForm()
+                        resetTagForm()
+                      }}
+                    >
+                      <Icon />
+                      <span>{label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        }
+      >
+      <main className="mx-auto w-full max-w-4xl px-4 pb-16 pt-6 sm:px-8 sm:pt-8">
         {/* Commands Tab */}
         {activeTab === "commands" && (
           <div className="space-y-6">
             {!isAdding ? (
-              <Button onClick={() => setIsAdding(true)} className="font-mono">
+              <Button onClick={() => setIsAdding(true)} >
                 <Plus className="w-4 h-4 mr-2" />
                 Add Command
               </Button>
             ) : (
-              <div className="bg-card/95 border border-primary/40 rounded-lg p-5 shadow-md shadow-black/50 hover:border-primary hover:shadow-[0_0_24px_rgba(34,197,94,0.28)] transition-colors duration-200">
+              <div className="panel p-5">
                 <div className="flex justify-end mb-2">
                   <Button variant="ghost" size="sm" onClick={resetForm} className="h-6 w-6 p-0">
                     <X className="w-4 h-4" />
@@ -1071,33 +1027,34 @@ function EditorPageImpl() {
 
                 <form onSubmit={handleCommandSubmit} className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="name" className="font-mono text-muted-foreground">
+                    <Label htmlFor="name" className="text-muted-foreground">
                       Name
                     </Label>
                     <Input
                       id="name"
                       value={formData.name}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      className="font-mono"
+                      
                       required
                     />
                   </div>
 
                   <div className="space-y-2">
-                    <Label className="font-mono text-muted-foreground">
+                    <Label className="text-muted-foreground">
                       Tags
                     </Label>
-                    <div className="border border-border/80 rounded-lg p-3 bg-background/90 shadow-[0_0_0_1px_rgba(15,23,42,0.9)]">
+                    <div className="rounded-lg border border-border bg-well p-3">
                       {tags.length === 0 ? (
-                        <p className="text-xs text-muted-foreground font-mono">No tags available. Create tags first.</p>
+                        <p className="text-xs text-muted-foreground">No tags available. Create tags first.</p>
                       ) : (
                         <div className="flex flex-wrap gap-2">
                           {tags.map((tag) => {
                             const active = selectedTagIds.includes(tag.id)
                             return (
-                              <button
+                              <TagToggle
                                 key={tag.id}
-                                type="button"
+                                name={tag.name}
+                                active={active}
                                 onClick={() => {
                                   if (active) {
                                     setSelectedTagIds(selectedTagIds.filter((id) => id !== tag.id))
@@ -1105,31 +1062,19 @@ function EditorPageImpl() {
                                     setSelectedTagIds([...selectedTagIds, tag.id])
                                   }
                                 }}
-                                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-mono border transition-colors ${
-                                  active
-                                    ? "bg-primary/90 text-primary-foreground border-primary shadow-sm"
-                                    : "bg-background/80 text-muted-foreground border-border hover:border-primary/70 hover:text-foreground"
-                                }`}
-                              >
-                                <span
-                                  className={`h-1.5 w-1.5 rounded-full ${
-                                    active ? "bg-primary-foreground" : "bg-primary/70"
-                                  }`}
-                                />
-                                {tag.name}
-                              </button>
+                              />
                             )
                           })}
                         </div>
                       )}
                     </div>
-                    <p className="text-xs text-muted-foreground font-mono">
+                    <p className="text-xs text-muted-foreground">
                       Select multiple tags to categorize this command
                     </p>
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="command" className="font-mono text-muted-foreground">
+                    <Label htmlFor="command" className="text-muted-foreground">
                       Command
                     </Label>
                     
@@ -1147,13 +1092,13 @@ function EditorPageImpl() {
                           rows={3}
                           required
                         />
-                        <p className="text-xs text-muted-foreground font-mono mt-1">
+                        <p className="text-xs text-muted-foreground mt-1">
                           Use {"{{placeholder}}"} for dynamic values.
                         </p>
 
                         {showPlaceholderAutocomplete && placeholders.length > 0 && activeStepIndexForAutocomplete === null && (
                           <div
-                            className="z-50 w-56 rounded-md border border-primary/60 bg-card/95 shadow-lg shadow-black/60"
+                            className="z-50 w-56 rounded-md border border-border bg-popover shadow-lg"
                             style={
                               placeholderAutocompletePosition
                                 ? {
@@ -1176,7 +1121,7 @@ function EditorPageImpl() {
                                   }}
                                   onClick={() => insertPlaceholder(ph.name)}
                                   onMouseEnter={() => setAutocompleteIndex(idx)}
-                                  className={`w-full text-left px-3 py-2 text-xs font-mono transition-colors ${
+                                  className={`w-full text-left px-3 py-2 text-xs transition-colors ${
                                     idx === autocompleteIndex
                                       ? "bg-primary/90 text-primary-foreground"
                                       : "bg-transparent text-foreground hover:bg-primary/20"
@@ -1197,11 +1142,11 @@ function EditorPageImpl() {
                           onClick={() => setExpandedEditor(!expandedEditor)}
                         >
                           <div className="flex items-center gap-2">
-                            <span className="text-sm font-mono font-medium">
+                            <span className="text-sm font-medium">
                               {commandSteps.length} step{commandSteps.length !== 1 ? 's' : ''}
                             </span>
                             {commandSteps.some(step => step.comment.trim()) && (
-                              <span className="text-xs bg-primary/10 text-primary px-2 py-1 rounded font-mono">
+                              <span className="text-xs bg-primary/10 text-primary px-2 py-1 rounded">
                                 Has comments
                               </span>
                             )}
@@ -1215,7 +1160,7 @@ function EditorPageImpl() {
                               <div key={index} className="border border-border rounded-lg p-3 bg-card">
                                 <div className="flex items-start justify-between mb-2">
                                   <div className="flex items-center gap-2">
-                                    <span className="text-sm font-mono font-medium text-primary bg-primary/10 px-2 py-1 rounded">
+                                    <span className="text-sm font-medium text-primary bg-primary/10 px-2 py-1 rounded">
                                       Step {step.step_number}
                                     </span>
                                   </div>
@@ -1247,7 +1192,7 @@ function EditorPageImpl() {
 
                                   {showPlaceholderAutocomplete && placeholders.length > 0 && activeStepIndexForAutocomplete === index && (
                                     <div
-                                      className="z-50 w-56 rounded-md border border-primary/60 bg-card/95 shadow-lg shadow-black/60"
+                                      className="z-50 w-56 rounded-md border border-border bg-popover shadow-lg"
                                       style={
                                         placeholderAutocompletePosition
                                           ? {
@@ -1270,7 +1215,7 @@ function EditorPageImpl() {
                                             }}
                                             onClick={() => insertPlaceholder(ph.name)}
                                             onMouseEnter={() => setAutocompleteIndex(idx)}
-                                            className={`w-full text-left px-3 py-2 text-xs font-mono transition-colors ${
+                                            className={`w-full text-left px-3 py-2 text-xs transition-colors ${
                                               idx === autocompleteIndex
                                                 ? "bg-primary/90 text-primary-foreground"
                                                 : "bg-transparent text-foreground hover:bg-primary/20"
@@ -1286,7 +1231,7 @@ function EditorPageImpl() {
                                   <Input
                                     value={step.comment}
                                     onChange={(e) => updateStep(index, 'comment', e.target.value)}
-                                    className="font-mono text-sm"
+                                    className="text-sm"
                                     placeholder="Add comment for this step (optional)..."
                                   />
                                 </div>
@@ -1297,7 +1242,7 @@ function EditorPageImpl() {
                               type="button"
                               variant="outline"
                               onClick={addStep}
-                              className="w-full font-mono text-sm"
+                              className="w-full text-sm"
                             >
                               <Plus className="w-4 h-4 mr-2" />
                               Add Step
@@ -1313,23 +1258,23 @@ function EditorPageImpl() {
                         id="is_multi_step"
                         checked={formData.is_multi_step}
                         onChange={(e) => handleMultiStepToggle(e.target.checked)}
-                        className="font-mono"
+                        
                       />
-                      <Label htmlFor="is_multi_step" className="font-mono text-muted-foreground flex items-center gap-2">
+                      <Label htmlFor="is_multi_step" className="text-muted-foreground flex items-center gap-2">
                         Multi-step command with comments
                       </Label>
                     </div>
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="description" className="font-mono text-muted-foreground">
+                    <Label htmlFor="description" className="text-muted-foreground">
                       Description
                     </Label>
                     <Textarea
                       id="description"
                       value={formData.description}
                       onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                      className="font-mono"
+                      
                       rows={2}
                       required
                     />
@@ -1337,11 +1282,11 @@ function EditorPageImpl() {
 
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex gap-2">
-                      <Button type="submit" className="font-mono">
+                      <Button type="submit" >
                         <Save className="w-4 h-4 mr-2" />
                         {editingCommand ? "Update" : "Create"}
                       </Button>
-                      <Button type="button" variant="outline" onClick={resetForm} className="font-mono bg-transparent">
+                      <Button type="button" variant="outline" onClick={resetForm} className="bg-transparent">
                         Cancel
                       </Button>
                     </div>
@@ -1350,7 +1295,7 @@ function EditorPageImpl() {
                         type="button"
                         variant="destructive"
                         onClick={() => handleDeleteCommand(editingCommand.id)}
-                        className="font-mono"
+                        
                       >
                         <Trash2 className="w-4 h-4 mr-2" />
                         Delete
@@ -1366,27 +1311,22 @@ function EditorPageImpl() {
               {commands.map((cmd) => (
                 <div
                   key={cmd.id}
-                  className="bg-card/95 border border-primary/30 rounded-lg p-4 shadow-md shadow-black/50 hover:border-primary hover:shadow-[0_0_22px_rgba(34,197,94,0.25)] transition-colors duration-200"
+                  className="row-card p-4"
                 >
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
                       <div className="flex flex-wrap items-center gap-2 mb-1">
-                        <h3 className="text-lg font-semibold font-mono text-foreground">{cmd.name}</h3>
+                        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">{cmd.name}</h3>
                         {cmd.tags && cmd.tags.length > 0 && (
                           <div className="flex flex-wrap gap-1">
                             {cmd.tags.map((tag) => (
-                              <span
-                                key={tag.id}
-                                className="text-[11px] font-mono text-primary bg-primary/10 px-2 py-0.5 rounded-full"
-                              >
-                                {tag.name}
-                              </span>
+                              <TagChip key={tag.id} name={tag.name} />
                             ))}
                           </div>
                         )}
                       </div>
-                      <p className="text-sm text-muted-foreground mt-1 font-mono whitespace-pre-wrap">{cmd.description}</p>
-                      <div className="bg-background border border-border rounded p-2 mt-3">
+                      <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap">{cmd.description}</p>
+                      <div className="mt-3 rounded-md border border-border/70 bg-well px-3 py-2">
                         <code className="text-sm font-mono text-foreground break-all">{cmd.command}</code>
                       </div>
                     </div>
@@ -1409,14 +1349,14 @@ function EditorPageImpl() {
         {activeTab === "tags" && (
           <div className="space-y-6">
             {!isAdding ? (
-              <Button onClick={() => setIsAdding(true)} className="font-mono">
+              <Button onClick={() => setIsAdding(true)} >
                 <Plus className="w-4 h-4 mr-2" />
                 Add Tag
               </Button>
             ) : (
-              <div className="bg-card/95 border border-primary/40 rounded-lg p-6 shadow-md shadow-black/50 hover:border-primary hover:shadow-[0_0_24px_rgba(34,197,94,0.28)] transition-colors duration-200">
+              <div className="panel p-5 sm:p-6">
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-xl font-bold font-mono text-foreground">
+                  <h2 className="text-lg font-semibold tracking-tight text-foreground">
                     {editingTag ? "Edit Tag" : "New Tag"}
                   </h2>
                   <Button variant="ghost" size="sm" onClick={resetTagForm}>
@@ -1426,20 +1366,20 @@ function EditorPageImpl() {
 
                 <form onSubmit={handleTagSubmit} className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="tagName" className="font-mono text-muted-foreground">
+                    <Label htmlFor="tagName" className="text-muted-foreground">
                       Tag Name
                     </Label>
                     <Input
                       id="tagName"
                       value={tagForm.name}
                       onChange={(e) => setTagForm({ ...tagForm, name: e.target.value })}
-                      className="font-mono"
+                      
                       required
                     />
                   </div>
 
                   <div className="flex gap-2">
-                    <Button type="submit" className="font-mono">
+                    <Button type="submit" >
                       <Save className="w-4 h-4 mr-2" />
                       {editingTag ? "Update" : "Create"}
                     </Button>
@@ -1447,7 +1387,7 @@ function EditorPageImpl() {
                       type="button"
                       variant="outline"
                       onClick={resetTagForm}
-                      className="font-mono bg-transparent"
+                      className="bg-transparent"
                     >
                       Cancel
                     </Button>
@@ -1461,10 +1401,10 @@ function EditorPageImpl() {
               {tags.map((tag) => (
                 <div
                   key={tag.id}
-                  className="bg-card/95 border border-primary/30 rounded-lg p-4 shadow-md shadow-black/50 hover:border-primary hover:shadow-[0_0_22px_rgba(34,197,94,0.25)] transition-colors duration-200"
+                  className="row-card p-4"
                 >
                   <div className="flex items-center justify-between">
-                    <h3 className="text-lg font-semibold font-mono text-foreground">{tag.name}</h3>
+                    <h3 className="text-[15px] font-semibold tracking-tight text-foreground">{tag.name}</h3>
                     <div className="flex gap-2">
                       <Button size="sm" variant="outline" onClick={() => handleEditTag(tag)}>
                         <Edit className="w-4 h-4" />
@@ -1474,7 +1414,7 @@ function EditorPageImpl() {
                       </Button>
                     </div>
                   </div>
-                  <p className="text-sm text-muted-foreground mt-2 font-mono">
+                  <p className="text-sm text-muted-foreground mt-2">
                     {commands.filter((c) => c.tags && c.tags.some(t => t.id === tag.id)).length} commands
                   </p>
                 </div>
@@ -1487,14 +1427,14 @@ function EditorPageImpl() {
         {activeTab === "placeholders" && (
           <div className="space-y-6">
             {!isAdding ? (
-              <Button onClick={() => setIsAdding(true)} className="font-mono">
+              <Button onClick={() => setIsAdding(true)} >
                 <Plus className="w-4 h-4 mr-2" />
                 Add Placeholder
               </Button>
             ) : (
               <div className="bg-card border border-border rounded-lg p-6">
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-xl font-bold font-mono text-foreground">
+                  <h2 className="text-lg font-semibold tracking-tight text-foreground">
                     {editingPlaceholder ? "Edit Placeholder" : "New Placeholder"}
                   </h2>
                   <Button variant="ghost" size="sm" onClick={resetPlaceholderForm}>
@@ -1504,26 +1444,26 @@ function EditorPageImpl() {
 
                 <form onSubmit={handlePlaceholderSubmit} className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="placeholderName" className="font-mono text-muted-foreground">
+                    <Label htmlFor="placeholderName" className="text-muted-foreground">
                       Placeholder Name
                     </Label>
                     <Input
                       id="placeholderName"
                       value={placeholderName}
                       onChange={(e) => setPlaceholderName(e.target.value)}
-                      className="font-mono"
+                      
                       placeholder="target"
                       pattern="[a-zA-Z0-9_]+"
                       title="Only letters, numbers, and underscores (no spaces or special characters)"
                       required
                     />
-                    <p className="text-xs text-muted-foreground font-mono">
+                    <p className="text-xs text-muted-foreground">
                       Only letters, numbers, and underscores. Use in commands as {"{{placeholderName}}"}
                     </p>
                   </div>
 
                   <div className="flex gap-2">
-                    <Button type="submit" className="font-mono">
+                    <Button type="submit" >
                       <Save className="w-4 h-4 mr-2" />
                       {editingPlaceholder ? "Update" : "Create"}
                     </Button>
@@ -1531,7 +1471,7 @@ function EditorPageImpl() {
                       type="button"
                       variant="outline"
                       onClick={resetPlaceholderForm}
-                      className="font-mono bg-transparent"
+                      className="bg-transparent"
                     >
                       Cancel
                     </Button>
@@ -1543,19 +1483,19 @@ function EditorPageImpl() {
             {/* Existing Placeholders List */}
             <div className="space-y-4">
               {placeholders.length === 0 ? (
-                <div className="text-center py-12 bg-card/95 border border-primary/30 rounded-lg shadow-md shadow-black/50">
-                  <p className="text-muted-foreground font-mono">No placeholders defined</p>
+                <div className="rounded-lg border border-dashed border-border py-10 text-center">
+                  <p className="text-muted-foreground">No placeholders defined</p>
                 </div>
               ) : (
                 placeholders.map((ph) => (
                   <div
                     key={ph.id}
-                    className="bg-card/95 border border-primary/30 rounded-lg p-4 shadow-md shadow-black/50 hover:border-primary hover:shadow-[0_0_22px_rgba(34,197,94,0.25)] transition-colors duration-200"
+                    className="row-card p-4"
                   >
                     <div className="flex items-center justify-between">
                       <div>
-                        <h3 className="text-lg font-semibold font-mono text-foreground mb-1">{ph.name}</h3>
-                        <p className="text-xs text-muted-foreground font-mono">Use as {"{{" + ph.name + "}}"}</p>
+                        <h3 className="text-[15px] font-semibold tracking-tight text-foreground mb-1">{ph.name}</h3>
+                        <p className="text-xs text-muted-foreground">Use as {"{{" + ph.name + "}}"}</p>
                       </div>
                       <div className="flex gap-2">
                       <Button size="sm" variant="outline" onClick={() => handleEditPlaceholder(ph)}>
@@ -1578,14 +1518,14 @@ function EditorPageImpl() {
           <div className="space-y-6">
             {/* Add/Edit Set Form */}
             {!isAdding ? (
-              <Button onClick={() => setIsAdding(true)} className="font-mono">
+              <Button onClick={() => setIsAdding(true)} >
                 <Plus className="w-4 h-4 mr-2" />
                 Add Placeholder Set
               </Button>
             ) : (
               <div className="bg-card border border-border rounded-lg p-6">
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-xl font-bold font-mono text-foreground">
+                  <h2 className="text-lg font-semibold tracking-tight text-foreground">
                     {editingPlaceholderSet ? "Edit Placeholder Set" : "New Placeholder Set"}
                   </h2>
                   <Button variant="ghost" size="sm" onClick={resetPlaceholderSetForm}>
@@ -1595,24 +1535,24 @@ function EditorPageImpl() {
 
                 <form onSubmit={handlePlaceholderSetSubmit} className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="placeholderSetName" className="font-mono text-muted-foreground">
+                    <Label htmlFor="placeholderSetName" className="text-muted-foreground">
                       Set Name
                     </Label>
                     <Input
                       id="placeholderSetName"
                       value={placeholderSetName}
                       onChange={(e) => setPlaceholderSetName(e.target.value)}
-                      className="font-mono"
+                      
                       placeholder="production"
                       required
                     />
-                    <p className="text-xs text-muted-foreground font-mono">
+                    <p className="text-xs text-muted-foreground">
                       Only letters, numbers, and underscores. This will be shown in the Vault page.
                     </p>
                   </div>
 
                   <div className="flex gap-2">
-                    <Button type="submit" className="font-mono">
+                    <Button type="submit" >
                       <Save className="w-4 h-4 mr-2" />
                       {editingPlaceholderSet ? "Update" : "Create"}
                     </Button>
@@ -1620,7 +1560,7 @@ function EditorPageImpl() {
                       type="button"
                       variant="outline"
                       onClick={resetPlaceholderSetForm}
-                      className="font-mono bg-transparent"
+                      className="bg-transparent"
                     >
                       Cancel
                     </Button>
@@ -1631,8 +1571,8 @@ function EditorPageImpl() {
 
             {/* Sets List and Values */}
             {placeholderSets.length === 0 ? (
-              <div className="text-center py-12 bg-card/95 border border-primary/30 rounded-lg shadow-md shadow-black/50">
-                <p className="text-muted-foreground font-mono">No placeholder sets defined</p>
+              <div className="rounded-lg border border-dashed border-border py-10 text-center">
+                <p className="text-muted-foreground">No placeholder sets defined</p>
               </div>
             ) : (
               <div className="space-y-6">
@@ -1644,15 +1584,15 @@ function EditorPageImpl() {
                     return (
                       <div
                         key={set.id}
-                        className={`bg-card/95 border rounded-lg p-4 shadow-md shadow-black/50 cursor-pointer transition-colors duration-200 ${
+                        className={`rounded-lg border bg-card p-4 cursor-pointer transition-colors duration-150 ${
                           isActive
-                            ? "border-primary shadow-[0_0_24px_rgba(34,197,94,0.3)]"
-                            : "border-primary/30 hover:border-primary hover:shadow-[0_0_22px_rgba(34,197,94,0.25)]"
+                            ? "border-brass/70 bg-brass-dim"
+                            : "border-border hover:border-[oklch(0.37_0.018_255)]"
                         }`}
                         onClick={() => setSelectedPlaceholderSet(set.id)}
                       >
                         <div className="flex items-center justify-between">
-                          <h3 className="text-lg font-semibold font-mono text-foreground">{set.name}</h3>
+                          <h3 className="text-[15px] font-semibold tracking-tight text-foreground">{set.name}</h3>
                           <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
                             <Button size="sm" variant="outline" onClick={() => handleEditPlaceholderSet(set)}>
                               <Edit className="w-4 h-4" />
@@ -1669,30 +1609,30 @@ function EditorPageImpl() {
 
                 {/* Default Values for Selected Set */}
                 {selectedPlaceholderSet && (
-                  <div className="bg-card/95 border border-primary/40 rounded-lg p-6 shadow-md shadow-black/50 hover:border-primary hover:shadow-[0_0_24px_rgba(34,197,94,0.28)] transition-colors duration-200">
+                  <div className="panel p-5 sm:p-6">
                     <div className="flex items-center justify-between mb-4">
-                      <h3 className="text-lg font-bold font-mono text-foreground">
+                      <h3 className="text-lg font-bold text-foreground">
                         Default Values for {placeholderSets.find((s) => s.id === selectedPlaceholderSet)?.name}
                       </h3>
-                      <Button onClick={handleSavePlaceholderValues} className="font-mono">
+                      <Button onClick={handleSavePlaceholderValues} >
                         <Save className="w-4 h-4 mr-2" />
                         Save Values
                       </Button>
                     </div>
                     <div className="space-y-4">
                       {placeholders.length === 0 ? (
-                        <p className="text-muted-foreground font-mono">No placeholders defined. Add placeholders first.</p>
+                        <p className="text-muted-foreground">No placeholders defined. Add placeholders first.</p>
                       ) : (
                         placeholders.map((ph) => (
                           <div key={ph.id} className="space-y-2">
-                            <Label htmlFor={`value-${ph.id}`} className="font-mono text-muted-foreground">
+                            <Label htmlFor={`value-${ph.id}`} className="text-muted-foreground">
                               {ph.name}
                             </Label>
                             <Input
                               id={`value-${ph.id}`}
                               value={placeholderValueForm[ph.name] || ""}
                               onChange={(e) => handlePlaceholderValueChange(ph.name, e.target.value)}
-                              className="font-mono"
+                              
                               placeholder={`Default value for ${ph.name}`}
                             />
                           </div>
@@ -1711,7 +1651,7 @@ function EditorPageImpl() {
           <div className="space-y-6">
             {/* Add/Edit Note Form */}
             {!isAdding ? (
-              <Button onClick={() => setIsAdding(true)} className="font-mono">
+              <Button onClick={() => setIsAdding(true)} >
                 <Plus className="w-4 h-4 mr-2" />
                 Add Note
               </Button>
@@ -1725,33 +1665,34 @@ function EditorPageImpl() {
 
                 <form onSubmit={handleNoteSubmit} className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="noteTitle" className="font-mono text-muted-foreground">
+                    <Label htmlFor="noteTitle" className="text-muted-foreground">
                       Title
                     </Label>
                     <Input
                       id="noteTitle"
                       value={noteForm.title}
                       onChange={(e) => setNoteForm({ ...noteForm, title: e.target.value })}
-                      className="font-mono"
+                      
                       required
                     />
                   </div>
 
                   <div className="space-y-2">
-                    <Label className="font-mono text-muted-foreground">
+                    <Label className="text-muted-foreground">
                       Tags
                     </Label>
                     <div className="border border-border rounded-lg p-3 bg-background">
                       {tags.length === 0 ? (
-                        <p className="text-xs text-muted-foreground font-mono">No tags available. Create tags first.</p>
+                        <p className="text-xs text-muted-foreground">No tags available. Create tags first.</p>
                       ) : (
                         <div className="flex flex-wrap gap-2">
                           {tags.map((tag) => {
                             const active = selectedNoteTagIds.includes(tag.id)
                             return (
-                              <button
+                              <TagToggle
                                 key={tag.id}
-                                type="button"
+                                name={tag.name}
+                                active={active}
                                 onClick={() => {
                                   if (active) {
                                     setSelectedNoteTagIds(selectedNoteTagIds.filter((id) => id !== tag.id))
@@ -1759,34 +1700,22 @@ function EditorPageImpl() {
                                     setSelectedNoteTagIds([...selectedNoteTagIds, tag.id])
                                   }
                                 }}
-                                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-mono border transition-colors ${
-                                  active
-                                    ? "bg-primary/90 text-primary-foreground border-primary shadow-sm"
-                                    : "bg-background/80 text-muted-foreground border-border hover:border-primary/70 hover:text-foreground"
-                                }`}
-                              >
-                                <span
-                                  className={`h-1.5 w-1.5 rounded-full ${
-                                    active ? "bg-primary-foreground" : "bg-primary/70"
-                                  }`}
-                                />
-                                {tag.name}
-                              </button>
+                              />
                             )
                           })}
                         </div>
                       )}
                     </div>
-                    <p className="text-xs text-muted-foreground font-mono">
+                    <p className="text-xs text-muted-foreground">
                       Select tags to categorize this note
                     </p>
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="noteContent" className="font-mono text-muted-foreground">
+                    <Label htmlFor="noteContent" className="text-muted-foreground">
                       Content (Markdown)
                     </Label>
-                    <div className="border-2 border-border rounded-lg overflow-hidden bg-muted/30">
+                    <div className="rounded-lg border border-border overflow-hidden bg-well">
                       <Textarea
                         id="noteContent"
                         ref={noteContentTextareaRef}
@@ -1859,7 +1788,7 @@ function EditorPageImpl() {
                             setIsUploadingNoteImage(false)
                           }
                         }}
-                        className="font-mono text-sm border-0 bg-transparent resize-none focus:ring-0 focus:border-0"
+                        className="font-mono text-sm leading-relaxed border-0 bg-transparent resize-none focus:ring-0 focus:border-0"
                         placeholder="# Note title
 
 ## Overview
@@ -1879,7 +1808,7 @@ nmap -sV {{target}}
                         required
                       />
                     </div>
-                    <div className="flex items-center justify-between text-xs text-muted-foreground font-mono mt-1">
+                    <div className="flex items-center justify-between text-xs text-muted-foreground mt-1">
                       <p>Supports markdown: # headers, **bold**, *italic*, `code`, ```blocks```, - lists</p>
                       <p>{noteForm.content.length} characters</p>
                     </div>
@@ -1887,7 +1816,7 @@ nmap -sV {{target}}
 
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex gap-2">
-                      <Button type="submit" className="font-mono">
+                      <Button type="submit" >
                         <Save className="w-4 h-4 mr-2" />
                         {editingNote ? "Update" : "Create"}
                       </Button>
@@ -1895,7 +1824,7 @@ nmap -sV {{target}}
                         type="button"
                         variant="outline"
                         onClick={resetNoteForm}
-                        className="font-mono bg-transparent"
+                        className="bg-transparent"
                       >
                         Cancel
                       </Button>
@@ -1905,7 +1834,7 @@ nmap -sV {{target}}
                         type="button"
                         variant="destructive"
                         onClick={() => handleDeleteNote(editingNote.id)}
-                        className="font-mono"
+                        
                       >
                         <Trash2 className="w-4 h-4 mr-2" />
                         Delete
@@ -1918,20 +1847,20 @@ nmap -sV {{target}}
 
             {/* Notes List */}
             {notes.length === 0 ? (
-              <div className="text-center py-12 bg-card/95 border border-primary/30 rounded-lg shadow-md shadow-black/50">
-                <p className="text-muted-foreground font-mono">No notes defined</p>
+              <div className="rounded-lg border border-dashed border-border py-10 text-center">
+                <p className="text-muted-foreground">No notes defined</p>
               </div>
             ) : (
               <div className="space-y-4">
                 {notes.map((note) => (
                   <div
                     key={note.id}
-                    className="bg-card/95 border border-primary/30 rounded-lg p-4 shadow-md shadow-black/50 hover:border-primary hover:shadow-[0_0_22px_rgba(34,197,94,0.25)] transition-colors duration-200"
+                    className="row-card p-4"
                   >
                     <div className="flex items-start justify-between">
                       <div className="flex-1">
-                        <h3 className="text-lg font-semibold font-mono text-foreground mb-1">{note.title}</h3>
-                        <p className="text-sm text-muted-foreground font-mono mt-2 whitespace-pre-line">
+                        <h3 className="text-[15px] font-semibold tracking-tight text-foreground mb-1">{note.title}</h3>
+                        <p className="text-sm text-muted-foreground mt-2 whitespace-pre-line">
                           {note.content.slice(0, 160)}{note.content.length > 160 ? "\n..." : ""}
                         </p>
                       </div>
@@ -1951,7 +1880,7 @@ nmap -sV {{target}}
           </div>
         )}
       </main>
-    </div>
+      </AppShell>
       <ConfirmDialogComponent />
     </>
   )

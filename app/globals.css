@@ -1,46 +1,69 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/*
+  CMDvault — "keying schedule" system.
+  Ground: blued steel. Ink: nickel. Brass is reserved for placeholders,
+  resolved values and the primary action; it never decorates.
+  Tags wear key-cap colours (--cap-1..6), one per tag, stable by name.
+*/
 :root {
-  /* Using dark theme colors as default, removing dark class switching */
-  --background: oklch(0.08 0 0);
-  --foreground: oklch(0.9 0 0);
-  --card: oklch(0.12 0 0);
-  --card-foreground: oklch(0.9 0 0);
-  --popover: oklch(0.12 0 0);
-  --popover-foreground: oklch(0.9 0 0);
-  --primary: oklch(0.75 0.25 145);
-  --primary-foreground: oklch(0.08 0 0);
-  --secondary: oklch(0.18 0 0);
-  --secondary-foreground: oklch(0.9 0 0);
-  --muted: oklch(0.18 0 0);
-  --muted-foreground: oklch(0.55 0 0);
-  --accent: oklch(0.18 0 0);
-  --accent-foreground: oklch(0.9 0 0);
-  --destructive: oklch(0.5 0.25 25);
-  --destructive-foreground: oklch(0.95 0 0);
-  --border: oklch(0.18 0 0);
-  --input: oklch(0.18 0 0);
-  --ring: oklch(0.75 0.25 145);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.12 0 0);
-  --sidebar-foreground: oklch(0.9 0 0);
-  --sidebar-primary: oklch(0.75 0.25 145);
-  --sidebar-primary-foreground: oklch(0.08 0 0);
-  --sidebar-accent: oklch(0.18 0 0);
-  --sidebar-accent-foreground: oklch(0.9 0 0);
-  --sidebar-border: oklch(0.18 0 0);
-  --sidebar-ring: oklch(0.75 0.25 145);
+  /* ui-ux-pro-max: "Dark Mode (OLED)" developer-tool system — slate ground, run-green accent */
+  --background: #0f172a;
+  --foreground: #f1f5f9;
+  --card: #131c31;
+  --card-foreground: #f1f5f9;
+  --popover: #162036;
+  --popover-foreground: #f1f5f9;
+  --primary: #22c55e;
+  --primary-foreground: #052e16;
+  --secondary: #1e293b;
+  --secondary-foreground: #e2e8f0;
+  --muted: #1e293b;
+  --muted-foreground: #94a3b8;
+  --accent: #1e293b;
+  --accent-foreground: #f8fafc;
+  --destructive: #ef4444;
+  --destructive-foreground: #fef2f2;
+  --border: #1f2a40;
+  --input: #2b3850;
+  --ring: #22c55e;
+  --success: #4ade80;
+  --warning: #fbbf24;
+
+  /* code wells */
+  --well: #0a1020;
+  /* resolved placeholder */
+  --brass: #4ade80;
+  --brass-dim: rgb(74 222 128 / 0.12);
+
+  /* tag dots */
+  --cap-1: #f87171;
+  --cap-2: #60a5fa;
+  --cap-3: #34d399;
+  --cap-4: #fbbf24;
+  --cap-5: #c084fc;
+  --cap-6: #fb923c;
+
+  --chart-1: var(--cap-2);
+  --chart-2: var(--cap-3);
+  --chart-3: var(--cap-4);
+  --chart-4: var(--cap-5);
+  --chart-5: var(--cap-1);
+  --radius: 0.5rem;
+  --sidebar: #0b1222;
+  --sidebar-foreground: #cbd5e1;
+  --sidebar-primary: #22c55e;
+  --sidebar-primary-foreground: #052e16;
+  --sidebar-accent: #172036;
+  --sidebar-accent-foreground: #f8fafc;
+  --sidebar-border: #1a2438;
+  --sidebar-ring: #22c55e;
 }
 
 @theme inline {
-  --font-sans: "Geist", "Geist Fallback";
-  --font-mono: "Geist Mono", "Geist Mono Fallback";
+  --font-sans: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, "SF Mono", Menlo, monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -60,6 +83,11 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-well: var(--well);
+  --color-brass: var(--brass);
+  --color-brass-dim: var(--brass-dim);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -83,7 +111,61 @@
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans;
+  }
+  ::selection {
+    background: var(--brass-dim);
+    color: var(--foreground);
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-xl border border-border bg-card;
+  }
+  .row-card {
+    @apply rounded-lg border border-border bg-card transition-colors duration-150;
+  }
+  .row-card:hover {
+    border-color: #334155;
+  }
+  .eyebrow {
+    @apply text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground;
+  }
+  /* placeholder resolved by the active set */
+  .cut {
+    @apply rounded-[4px] bg-brass-dim px-1 text-brass;
+  }
+  /* placeholder with no value: needs attention */
+  .cut-empty {
+    @apply rounded-[4px] border border-dashed px-1 text-warning;
+    border-color: rgb(251 191 36 / 0.5);
+  }
+  .cut-flash {
+    animation: cut-flash 450ms ease-out;
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href] {
+    cursor: pointer;
+  }
+}
+
+@keyframes cut-flash {
+  0% {
+    background-color: rgb(74 222 128 / 0.4);
+  }
+  100% {
+    background-color: var(--brass-dim);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cut-flash {
+    animation: none;
   }
 }

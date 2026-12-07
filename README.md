@@ -20,15 +20,15 @@ The app has two main faces:
   - Rich metadata: description, tags, optional multi-step commands with comments per step.
   - Real-time **search** across name, description, and command body.
   - **Tag filter**: click tags in the filter row to narrow both commands and notes.
-  - **Hover expand** in compact mode: when *Expand view* is off, moving your cursor over a command smoothly expands it; leaving collapses it.
-  - **Per-line copy**: each sub-command/step has a hover-only copy icon so you can copy a single line.
-  - **Main copy**: compact icon in the title row copies the full (placeholder-resolved) command.
+  - **List + detail**: pick a command from the list to see it resolved in the detail panel.
+  - **Per-step copy**: each step of a multi-step command has its own copy button.
+  - **Main copy**: the Copy button (or Enter) copies the full, placeholder-resolved command.
+  - **Keyboard**: ↑/↓ or j/k to move, Enter to copy, `/` or ⌘K to search.
 
 - 📝 **Notes**
   - Markdown-enabled notes with title + content.
   - Notes can be tagged using the same tag system as commands.
   - Global search covers note titles and content.
-  - When *Expand view* is off, collapsed notes show only the title; when on, they show a short content snippet.
   - Paste or upload images in the Editor; images render in the Vault with a default inline width and click-to-zoom.
   - Optional image sizing in Markdown alt text: `alt | w=250 | h=140`.
 
@@ -44,10 +44,9 @@ The app has two main faces:
   - In the Vault you can pick a placeholder set; commands preview and copy with those values substituted.
 
 - 🌓 **UI / UX**
-  - Dark, terminal-inspired UI.
-  - Compact vs expanded view toggle for Vault.
-  - Smooth animations on command expansion.
-  - Clean Editor with tabbed navigation (Commands, Notes, Tags, Placeholders, Placeholder Sets).
+  - Dark slate UI with a sidebar app shell (slide-out sheet on phones).
+  - Vault: filterable list beside a detail panel; placeholders highlighted, unset ones flagged.
+  - Editor sections (Commands, Notes, Tags, Placeholders, Placeholder Sets) in the sidebar.
   - Delete is available directly from the edit forms (with confirmation).
 
 ---
@@ -123,15 +122,13 @@ docker compose down
 ### Vault
 
 - Use the **search bar** to search commands and notes simultaneously.
-- Use the **View** dropdown to toggle between **All / Commands / Notes**.
-- Use the **tag filter row** to filter by tags (affects both commands and notes).
-- Use the **Expand view** toggle:
-  - Off (default): compact cards; commands expand on hover, notes show only titles.
-  - On: commands and notes show more detail by default.
+- Use **Library** in the sidebar to switch between **Everything / Commands / Notes**.
+- Use **Tags** in the sidebar to filter by tags (affects both commands and notes).
+- Pick a **Placeholder set** in the sidebar; commands in the detail panel show the resolved values.
 
 ### Editor
 
-Open the **Editor** from the Vault header.
+Open the **Editor** from the sidebar.
 
 - **Commands tab**
   - Add/edit/delete commands.

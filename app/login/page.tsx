@@ -8,12 +8,13 @@ import { verifyUser, setSession, initializeStorage } from "@/lib/storage"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Terminal } from "lucide-react"
+import { BrandMark } from "@/components/app-shell"
 
 export default function LoginPage() {
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
+  const [submitting, setSubmitting] = useState(false)
   const router = useRouter()
 
   useState(() => {
@@ -24,9 +25,11 @@ export default function LoginPage() {
     e.preventDefault()
     setError("")
 
-    const ok = await verifyUser(username, password)
+    setSubmitting(true)
+    const ok = await verifyUser(username, password).catch(() => false)
+    setSubmitting(false)
     if (!ok) {
-      setError("Invalid credentials")
+      setError("That username and password don't match.")
       return
     }
 
@@ -35,69 +38,61 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-[#020617] flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
-        <div className="mb-8 flex justify-center">
-          <div className="inline-flex items-center gap-3 rounded-xl border border-primary/40 bg-card/95 px-4 py-3 shadow-md shadow-black/50">
-            <div className="flex items-center justify-center h-9 w-9 rounded-lg bg-primary/15 text-primary">
-              <Terminal className="w-5 h-5" />
-            </div>
-            <div className="flex flex-col">
-              <h1 className="text-sm font-semibold font-mono tracking-[0.18em] text-muted-foreground">
-                CMDvault
-              </h1>
-              <span className="text-[11px] font-mono text-muted-foreground/80">
-                Login to manage your commands and notes
-              </span>
-            </div>
+    <main className="relative grid min-h-dvh place-items-center overflow-hidden px-4 py-10">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(60%_60%_at_50%_0%,rgb(34_197_94/0.10),transparent)]" />
+      <div className="relative w-full max-w-[24rem] rounded-2xl border border-border bg-card/80 p-6 shadow-2xl shadow-black/40 sm:p-8">
+        <div className="mb-8 flex items-center gap-3">
+          <BrandMark size="lg" />
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight">
+              CMDvault
+            </h1>
+            <p className="text-[13px] text-muted-foreground">Sign in to your commands and notes.</p>
           </div>
         </div>
 
-        <div className="border border-primary/40 bg-card/95 rounded-lg p-6 shadow-md shadow-black/50 hover:border-primary hover:shadow-[0_0_24px_rgba(34,197,94,0.28)] transition-colors duration-200">
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="space-y-2">
-              <Label htmlFor="username" className="font-mono">
-                Username
-              </Label>
-              <Input
-                id="username"
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                className="font-mono"
-                placeholder="admin"
-                required
-              />
-            </div>
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate={false}>
+          <div className="space-y-2">
+            <Label htmlFor="username">Username</Label>
+            <Input
+              id="username"
+              type="text"
+              autoComplete="username"
+              autoFocus
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              className="h-11"
+              aria-invalid={!!error}
+              required
+            />
+          </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="password" className="font-mono">
-                Password
-              </Label>
-              <Input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="font-mono"
-                placeholder="••••••"
-                required
-              />
-            </div>
+          <div className="space-y-2">
+            <Label htmlFor="password">Password</Label>
+            <Input
+              id="password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="h-11"
+              aria-invalid={!!error}
+              required
+            />
+          </div>
 
-            {error && (
-              <div className="bg-destructive/10 border border-destructive text-destructive px-4 py-2 rounded font-mono text-sm">
-                {error}
-              </div>
-            )}
+          <p aria-live="polite" className="min-h-5 text-sm text-destructive">
+            {error}
+          </p>
 
-            <Button type="submit" className="w-full font-mono">
-              Access Vault
-            </Button>
-
-            </form>
-        </div>
+          <Button type="submit" className="h-11 w-full text-[15px]" disabled={submitting}>
+            {submitting ? "Checking…" : "Open vault"}
+          </Button>
+        </form>
+        <p className="mt-6 border-t border-border pt-4 text-center text-xs text-muted-foreground">
+          Open source · MIT license · use responsibly
+        </p>
       </div>
-    </div>
+    </main>
   )
 }

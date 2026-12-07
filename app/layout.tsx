@@ -1,33 +1,25 @@
 import type React from "react"
-import type { Metadata } from "next"
-import { Geist_Mono } from "next/font/google"
+import type { Metadata, Viewport } from "next"
+import { IBM_Plex_Sans, JetBrains_Mono } from "next/font/google"
 import { Analytics } from "@vercel/analytics/next"
 import { Toaster } from "@/components/ui/toaster"
 import "./globals.css"
 
-const _geistMono = Geist_Mono({ subsets: ["latin"] })
+const plex = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-plex", display: "swap" })
+const jetbrains = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains", display: "swap" })
 
 export const metadata: Metadata = {
-  title: "CMDvault - Pentester Repository",
-  description: "Secure command repository for penetration testing professionals",
-  generator: "v0.app",
+  title: "CMDvault",
+  description: "A personal vault of commands and notes, with placeholders filled in before you copy.",
   icons: {
-    icon: [
-      {
-        url: "/icon-light-32x32.png",
-        media: "(prefers-color-scheme: light)",
-      },
-      {
-        url: "/icon-dark-32x32.png",
-        media: "(prefers-color-scheme: dark)",
-      },
-      {
-        url: "/icon.svg",
-        type: "image/svg+xml",
-      },
-    ],
+    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
     apple: "/apple-icon.png",
   },
+}
+
+export const viewport: Viewport = {
+  themeColor: "#0f172a",
+  colorScheme: "dark",
 }
 
 export default function RootLayout({
@@ -36,32 +28,16 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en">
-      <body className="font-mono antialiased bg-background text-foreground">
-        <div className="min-h-screen flex flex-col">
-          <main className="flex-1">{children}</main>
-          <footer className="border-t border-primary/40 bg-card/95 text-xs text-muted-foreground">
-            <div className="container mx-auto px-4 py-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-col gap-1">
-                <span className="font-mono">
-                  CMDvault · Open source · MIT License
-                </span>
-                <span className="font-mono">
-                  No warranty; authors and contributors are not responsible for misuse.
-                </span>
-              </div>
-              <div className="flex flex-col gap-1 sm:items-end">
-                <a
-                  href="https://github.com/akgcybersec"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline-offset-2 hover:underline"
-                >
-                  GitHub: akgcybersec
-                </a>
-              </div>
-            </div>
-          </footer>
+    <html lang="en" className={`${plex.variable} ${jetbrains.variable}`}>
+      <body className="font-sans antialiased bg-background text-foreground">
+        <a
+          href="#content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm"
+        >
+          Skip to content
+        </a>
+        <div id="content" className="min-h-dvh">
+          {children}
         </div>
         <Toaster />
         <Analytics />

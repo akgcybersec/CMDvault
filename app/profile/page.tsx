@@ -8,7 +8,7 @@ import { getSession } from "@/lib/storage"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Terminal, ArrowLeft } from "lucide-react"
+import { AppShell } from "@/components/app-shell"
 
 export default function ProfilePage() {
   const router = useRouter()
@@ -31,17 +31,17 @@ export default function ProfilePage() {
     setSuccess("")
 
     if (!currentPassword) {
-      setError("Current password is required")
+      setError("Enter your current password to confirm the change.")
       return
     }
 
     if (!newUsername && !newPassword) {
-      setError("Enter a new username and/or new password")
+      setError("Enter a new username, a new password, or both.")
       return
     }
 
     if (newPassword && newPassword !== confirmPassword) {
-      setError("New passwords do not match")
+      setError("The new passwords don't match.")
       return
     }
 
@@ -58,109 +58,104 @@ export default function ProfilePage() {
         return
       }
 
-      setSuccess("Profile updated successfully")
+      setSuccess("Saved. Use the new details next time you sign in.")
       setCurrentPassword("")
       setNewPassword("")
       setConfirmPassword("")
     } catch {
-      setError("Failed to update profile")
+      setError("Couldn't save. Check the current password and try again.")
     }
   }
 
+  const field = "h-10"
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-[#020617] flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-3">
-            <Terminal className="w-8 h-8 text-primary" />
-            <h1 className="text-2xl font-bold font-mono text-foreground">Profile</h1>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => router.push("/vault")}
-            className="font-mono bg-transparent"
-          >
-            <ArrowLeft className="w-4 h-4 mr-1" /> Back
-          </Button>
-        </div>
+    <AppShell title="Profile">
+      <main className="mx-auto w-full max-w-3xl px-4 pb-16 pt-8 sm:px-8 sm:pt-10">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight">Account</h2>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            Change the username and password you sign in with. The default account is admin / admin, so change it before
+            you expose this vault to a network.
+          </p>
 
-        <div className="border border-primary/40 bg-card/95 rounded-lg p-6 shadow-md shadow-black/50 hover:border-primary hover:shadow-[0_0_24px_rgba(34,197,94,0.28)] transition-colors duration-200">
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="currentPassword" className="font-mono">
-                Current Password
-              </Label>
-              <Input
-                id="currentPassword"
-                type="password"
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                className="font-mono"
-                required
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="newUsername" className="font-mono">
-                New Username (optional)
-              </Label>
-              <Input
-                id="newUsername"
-                type="text"
-                value={newUsername}
-                onChange={(e) => setNewUsername(e.target.value)}
-                className="font-mono"
-                placeholder="Leave blank to keep current"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="newPassword" className="font-mono">
-                New Password (optional)
-              </Label>
-              <Input
-                id="newPassword"
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                className="font-mono"
-                placeholder="Leave blank to keep current"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="confirmPassword" className="font-mono">
-                Confirm New Password
-              </Label>
-              <Input
-                id="confirmPassword"
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="font-mono"
-                placeholder="Only required when changing password"
-              />
-            </div>
-
-            {error && (
-              <div className="bg-destructive/10 border border-destructive text-destructive px-4 py-2 rounded font-mono text-sm">
-                {error}
+          <form onSubmit={handleSubmit} className="panel mt-6 divide-y divide-border" noValidate>
+            <fieldset className="grid gap-4 p-5 sm:grid-cols-[10rem_1fr] sm:gap-6">
+              <legend className="sr-only">Confirm it&apos;s you</legend>
+              <div>
+                <p className="text-sm font-medium">Confirm it&apos;s you</p>
+                <p className="mt-1 text-[13px] text-muted-foreground">Required for any change.</p>
               </div>
-            )}
-
-            {success && (
-              <div className="bg-emerald-900/20 border border-emerald-500 text-emerald-400 px-4 py-2 rounded font-mono text-sm">
-                {success}
+              <div className="space-y-2">
+                <Label htmlFor="currentPassword">Current password</Label>
+                <Input
+                  id="currentPassword"
+                  type="password"
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className={field}
+                  required
+                />
               </div>
-            )}
+            </fieldset>
 
-            <Button type="submit" className="w-full font-mono">
-              Update Profile
-            </Button>
+            <fieldset className="grid gap-4 p-5 sm:grid-cols-[10rem_1fr] sm:gap-6">
+              <legend className="sr-only">New details</legend>
+              <div>
+                <p className="text-sm font-medium">New details</p>
+                <p className="mt-1 text-[13px] text-muted-foreground">Leave a field blank to keep it.</p>
+              </div>
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="newUsername">Username</Label>
+                  <Input
+                    id="newUsername"
+                    type="text"
+                    autoComplete="username"
+                    value={newUsername}
+                    onChange={(e) => setNewUsername(e.target.value)}
+                    className={field}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="newPassword">Password</Label>
+                  <Input
+                    id="newPassword"
+                    type="password"
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className={field}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="confirmPassword">Confirm password</Label>
+                  <Input
+                    id="confirmPassword"
+                    type="password"
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className={field}
+                    aria-invalid={!!newPassword && !!confirmPassword && newPassword !== confirmPassword}
+                  />
+                </div>
+              </div>
+            </fieldset>
+
+            <div className="flex flex-col-reverse gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div aria-live="polite" className="min-h-5 text-sm">
+                {error && <p className="text-destructive">{error}</p>}
+                {success && <p className="text-success">{success}</p>}
+              </div>
+              <Button type="submit" className="h-10 px-5">
+                Save changes
+              </Button>
+            </div>
           </form>
         </div>
-      </div>
-    </div>
+      </main>
+    </AppShell>
   )
 }
