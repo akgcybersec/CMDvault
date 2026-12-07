@@ -1,7 +1,7 @@
 "use client"
 
 import type React from "react"
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import {
@@ -37,6 +37,7 @@ import { useToast } from "@/hooks/use-toast"
 import { AppShell } from "@/components/app-shell"
 import { TagChip } from "@/components/tag-chip"
 import { NoteMarkdown } from "@/components/vault/note-markdown"
+import { highlightShell, toolName } from "@/components/vault/shell-code"
 import {
   SidebarGroup,
   SidebarGroupAction,
@@ -70,6 +71,9 @@ export default function VaultPage() {
   const [selectedTags, setSelectedTags] = useState<string[]>([])
   const [viewFilter, setViewFilter] = useState<ViewFilter>("all")
   const [placeholders, setPlaceholders] = useState<Record<string, string>>({})
+  // Values typed into the command card. Session-only: they never touch saved placeholder sets.
+  const [overrides, setOverrides] = useState<Record<string, string>>({})
+  const values = useMemo(() => ({ ...placeholders, ...overrides }), [placeholders, overrides])
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [commandSteps, setCommandSteps] = useState<Record<string, CommandStep[]>>({})
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
@@ -102,6 +106,7 @@ export default function VaultPage() {
     } catch {
       // ignore
     }
+    setOverrides({})
     if (selectedPlaceholderSet && selectedPlaceholderSet !== "none") {
       void loadPlaceholderValues(selectedPlaceholderSet)
     } else {
@@ -214,36 +219,27 @@ export default function VaultPage() {
 
   const replacePlaceholders = useCallback(
     (command: string) => {
-      let result = command
-      Object.entries(placeholders).forEach(([key, value]) => {
-        result = result.replace(new RegExp(`{{${key}}}`, "g"), value)
-      })
-      return result
+      // Unset placeholders stay as {{name}} so a half-filled command is obvious when pasted.
+      return command.replace(/\{\{(\w+)\}\}/g, (whole, name: string) => (values[name] ? values[name] : whole))
     },
-    [placeholders],
+    [values],
   )
 
   const extractPlaceholders = (command: string): string[] =>
     Array.from(new Set(Array.from(command.matchAll(/\{\{(\w+)\}\}/g), (m) => m[1])))
 
-  const renderTemplate = (text: string) =>
-    text.split(/(\{\{\w+\}\})/g).map((part, i) => {
-      const m = part.match(/^\{\{(\w+)\}\}$/)
-      if (!m) return <Fragment key={i}>{part}</Fragment>
-      const name = m[1]
-      if (name in placeholders) {
-        return (
-          <span key={`${selectedPlaceholderSet}-${i}`} title={`{{${name}}}`} className="cut cut-flash">
-            {placeholders[name] === "" ? <span className="opacity-60">empty</span> : placeholders[name]}
-          </span>
-        )
-      }
-      return (
-        <span key={i} title="No value in the active set" className="cut-empty">
-          {`{{${name}}}`}
-        </span>
-      )
-    })
+  const renderPlaceholder = (name: string, key: string) =>
+    values[name] ? (
+      <span key={`${selectedPlaceholderSet}-${key}`} title={`{{${name}}}`} className="cut cut-flash">
+        {values[name]}
+      </span>
+    ) : (
+      <span key={key} title="Not set: fill it in below" className="cut-empty">
+        {`{{${name}}}`}
+      </span>
+    )
+
+  const renderTemplate = (text: string) => highlightShell(text, renderPlaceholder)
 
   // ----- selection & keyboard -----
   const select = (item: Item) => {
@@ -453,6 +449,7 @@ export default function VaultPage() {
       ? item.data.description || item.data.command
       : item.data.content.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/[#*`>_-]/g, "").replace(/\s+/g, " ").trim()
     const Icon = isCmd ? SquareTerminal : FileText
+    const tool = isCmd && item.data.description ? toolName(item.data.command) : null
     return (
       <li key={key}>
         <button
@@ -475,8 +472,11 @@ export default function VaultPage() {
                 </span>
               )}
             </span>
-            <span className={`mt-0.5 block truncate text-[13px] text-muted-foreground ${isCmd && !item.data.description ? "font-mono text-xs" : ""}`}>
-              {sub || "—"}
+            <span className="mt-0.5 flex min-w-0 items-baseline gap-2 text-[13px] text-muted-foreground">
+              {tool && (
+                <span className={`shrink-0 font-mono text-[11.5px] ${isSel ? "text-sky-300" : "text-sky-300/70"}`}>{tool}</span>
+              )}
+              <span className={`truncate ${isCmd && !item.data.description ? "font-mono text-xs" : ""}`}>{sub || "—"}</span>
             </span>
           </span>
           {item.data.tags && item.data.tags.length > 0 && (
@@ -566,6 +566,18 @@ export default function VaultPage() {
     </button>
   )
 
+  const CopyAllButton = ({ text, id, label }: { text: string; id: string; label: string }) => (
+    <button
+      type="button"
+      onClick={() => void copyAndConfirm(text, id)}
+      className="inline-flex h-8 items-center gap-2 rounded-md bg-primary px-3 text-[13px] font-semibold text-primary-foreground transition hover:bg-primary/90 active:scale-[0.98]"
+    >
+      {copiedId === id ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+      {copiedId === id ? "Copied" : label}
+      <kbd className="hidden rounded bg-primary-foreground/15 px-1 font-mono text-[10px] lg:inline">↵</kbd>
+    </button>
+  )
+
   const renderDetail = (item: Item) => {
     if (item.kind === "note") {
       const note = item.data
@@ -594,9 +606,73 @@ export default function VaultPage() {
 
     const cmd = item.data
     const names = extractPlaceholders(cmd.command)
-    const missing = names.filter((n) => !(n in placeholders))
+    const unset = names.filter((n) => !values[n])
     const lines = cmd.is_multi_step ? cmd.command.split("\n").filter((l) => l.trim()) : [cmd.command]
     const steps = commandSteps[cmd.id] || []
+    const tool = toolName(cmd.command)
+    const hasOverrides = names.some((n) => n in overrides)
+
+    const variables = names.length > 0 && (
+      <div className={cmd.is_multi_step ? "rounded-xl border border-border bg-card/60" : "border-t border-border bg-card/40"}>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pt-3">
+          <span className="eyebrow">Variables</span>
+          <span className="flex items-center gap-3 text-xs text-muted-foreground">
+            {unset.length > 0 ? (
+              <span className="text-warning">{unset.length} not set</span>
+            ) : (
+              <span className="text-success">All set</span>
+            )}
+            <span aria-hidden="true">·</span>
+            <span>{activeSet ? <>from <span className="font-medium text-foreground">{activeSet.name}</span></> : "no set selected"}</span>
+            {hasOverrides && (
+              <button
+                type="button"
+                onClick={() => setOverrides((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !names.includes(k))))}
+                className="text-primary underline-offset-4 hover:underline"
+              >
+                Reset
+              </button>
+            )}
+          </span>
+        </div>
+        <div className="grid gap-3 px-4 pb-4 pt-3 sm:grid-cols-2">
+          {names.map((n) => {
+            const isSet = !!values[n]
+            const edited = n in overrides && overrides[n] !== (placeholders[n] ?? "")
+            return (
+              <label key={n} className="block min-w-0">
+                <span className="mb-1 flex items-center gap-1.5 font-mono text-[11.5px] text-muted-foreground">
+                  {n}
+                  {edited && <span className="rounded bg-primary/15 px-1 font-sans text-[10px] text-primary">edited</span>}
+                </span>
+                <input
+                  value={values[n] ?? ""}
+                  onChange={(e) => setOverrides((cur) => ({ ...cur, [n]: e.target.value }))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void copyAndConfirm(replacePlaceholders(cmd.command), cmd.id)
+                  }}
+                  placeholder="not set"
+                  spellCheck={false}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  className={`h-9 w-full rounded-md border bg-well px-2.5 font-mono text-[13px] text-foreground outline-none transition-colors placeholder:text-warning/70 focus:border-primary/60 focus:ring-2 focus:ring-primary/20 md:text-[13px] ${
+                    isSet ? "border-input" : "border-dashed border-warning/50"
+                  }`}
+                />
+              </label>
+            )
+          })}
+        </div>
+        {!activeSet && placeholderSets.length > 0 && (
+          <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
+            Type values above, or pick a placeholder set in the sidebar ·{" "}
+            <Link href="/editor" className="text-primary underline-offset-4 hover:underline">
+              manage sets
+            </Link>
+          </p>
+        )}
+      </div>
+    )
 
     return (
       <article className="mx-auto max-w-3xl px-5 py-6 sm:px-8 sm:py-8">
@@ -606,96 +682,66 @@ export default function VaultPage() {
           title={cmd.name}
           tags={cmd.tags}
           actions={
-            <>
-              <Link
-                href={`/editor?commandId=${cmd.id}`}
-                aria-label="Edit command"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-input bg-card text-muted-foreground transition hover:bg-secondary hover:text-foreground"
-              >
-                <Pencil className="h-4 w-4" />
-              </Link>
-              <button
-                type="button"
-                onClick={() => void copyAndConfirm(replacePlaceholders(cmd.command), cmd.id)}
-                className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 active:scale-[0.98]"
-              >
-                {copiedId === cmd.id ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                {copiedId === cmd.id ? "Copied" : cmd.is_multi_step ? "Copy all" : "Copy"}
-                <kbd className="hidden rounded bg-primary-foreground/15 px-1 font-mono text-[10px] lg:inline">↵</kbd>
-              </button>
-            </>
+            <Link
+              href={`/editor?commandId=${cmd.id}`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-input bg-card px-3 text-sm font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+            >
+              <Pencil className="h-4 w-4" /> Edit
+            </Link>
           }
         />
 
         {cmd.description && <p className="mt-4 max-w-[68ch] whitespace-pre-wrap text-[15px] leading-relaxed text-slate-300">{cmd.description}</p>}
 
-        {names.length > 0 && (
-          <div className="mt-6 rounded-lg border border-border bg-card/60">
-            <div className="flex items-center justify-between gap-3 border-b border-border px-3.5 py-2">
-              <span className="eyebrow">Placeholders</span>
-              <span className="text-xs text-muted-foreground">
-                {activeSet ? (
-                  <>
-                    from <span className="font-medium text-foreground">{activeSet.name}</span>
-                  </>
-                ) : (
-                  "no set selected"
-                )}
-              </span>
+        {cmd.is_multi_step ? (
+          <>
+            {variables && <div className="mt-6">{variables}</div>}
+            <div className="mt-6 flex items-center justify-between gap-3">
+              <span className="eyebrow">Steps</span>
+              <CopyAllButton text={replacePlaceholders(cmd.command)} id={cmd.id} label="Copy all" />
             </div>
-            <dl className="grid gap-x-6 gap-y-1.5 px-3.5 py-3 font-mono text-[13px] sm:grid-cols-2">
-              {names.map((n) => (
-                <div key={n} className="flex min-w-0 items-baseline gap-2">
-                  <dt className="shrink-0 text-muted-foreground">{n}</dt>
-                  <dd className="min-w-0 truncate">
-                    {n in placeholders ? (
-                      <span key={selectedPlaceholderSet} className="cut cut-flash">{placeholders[n] || "empty"}</span>
-                    ) : (
-                      <span className="text-warning">not set</span>
-                    )}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            {missing.length > 0 && (
-              <p className="border-t border-border px-3.5 py-2 text-xs text-muted-foreground">
-                {missing.length === names.length ? "Pick a placeholder set in the sidebar" : `${missing.length} not in this set`} ·{" "}
-                <Link href="/editor" className="text-primary underline-offset-4 hover:underline">
-                  manage sets
-                </Link>
-              </p>
-            )}
-          </div>
-        )}
-
-        <div className="mt-6">
-          {cmd.is_multi_step ? (
-            <ol className="space-y-4">
+            <ol className="relative mt-3">
               {lines.map((line, index) => {
                 const n = index + 1
                 const comment = steps.find((s) => s.step_number === n)?.comment || ""
+                const last = n === lines.length
                 return (
-                  <li key={index} className="grid grid-cols-[1.5rem_1fr] gap-x-3">
-                    <span className="mt-2.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-secondary font-mono text-[11px] font-medium text-muted-foreground">
+                  <li key={index} className="relative grid grid-cols-[1.75rem_1fr] gap-x-3 pb-5 last:pb-0">
+                    {!last && <span aria-hidden="true" className="absolute bottom-0 left-[0.875rem] top-8 w-px -translate-x-1/2 bg-primary/25" />}
+                    <span className="relative z-10 mt-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full border border-primary/40 bg-background font-mono text-xs font-semibold text-primary">
                       {n}
                     </span>
                     <div className="min-w-0">
-                      {comment && <p className="mb-1.5 mt-2.5 text-sm text-slate-300">{comment}</p>}
-                      <CodeWell>
+                      <p className={`mb-2 mt-1 text-sm ${comment ? "font-medium text-foreground" : "text-muted-foreground"}`}>
+                        {comment || `Step ${n}`}
+                      </p>
+                      <div className="group/step flex items-start gap-3 rounded-lg border border-border bg-well py-2.5 pl-3.5 pr-2 font-mono text-[13.5px] leading-6 text-slate-200">
+                        <span aria-hidden="true" className="select-none text-primary/60">$</span>
                         <code className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{renderTemplate(line)}</code>
                         <CopyButton text={replacePlaceholders(line)} id={`${cmd.id}-${n}`} label={`Copy step ${n}`} compact />
-                      </CodeWell>
+                      </div>
                     </div>
                   </li>
                 )
               })}
             </ol>
-          ) : (
-            <CodeWell large>
+          </>
+        ) : (
+          <div className="mt-6 overflow-hidden rounded-xl border border-border bg-well shadow-[0_1px_0_rgb(255_255_255/0.03)_inset]">
+            <div className="flex h-11 items-center justify-between gap-3 border-b border-border bg-card/50 pl-4 pr-2">
+              <span className="flex min-w-0 items-center gap-2 font-mono text-xs text-muted-foreground">
+                <SquareTerminal className="h-3.5 w-3.5 shrink-0 text-primary/80" aria-hidden="true" />
+                <span className="truncate">{tool ?? "shell"}</span>
+              </span>
+              <CopyAllButton text={replacePlaceholders(cmd.command)} id={cmd.id} label="Copy" />
+            </div>
+            <div className="flex items-start gap-3 px-4 py-5 font-mono text-[15px] leading-7 text-slate-200 sm:px-5">
+              <span aria-hidden="true" className="select-none text-primary/60">$</span>
               <code className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{renderTemplate(cmd.command)}</code>
-            </CodeWell>
-          )}
-        </div>
+            </div>
+            {variables}
+          </div>
+        )}
       </article>
     )
   }
@@ -814,21 +860,6 @@ function DetailHeader({
       </div>
       <div className="flex shrink-0 items-center gap-2">{actions}</div>
     </header>
-  )
-}
-
-function CodeWell({ children, large }: { children: React.ReactNode; large?: boolean }) {
-  return (
-    <div
-      className={`flex items-start gap-3 rounded-lg border border-border bg-well font-mono text-foreground ${
-        large ? "px-4 py-4 text-[14px] leading-7" : "py-2 pl-3.5 pr-2 text-[13px] leading-6"
-      }`}
-    >
-      <span aria-hidden="true" className="select-none text-primary/70">
-        $
-      </span>
-      {children}
-    </div>
   )
 }
 
